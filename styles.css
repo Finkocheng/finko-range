@@ -59,11 +59,23 @@ b, .num { font-variant-numeric: tabular-nums; }
 #pickup-prompt { left: 50%; top: 58%; transform: translateX(-50%); background: rgba(24, 28, 34, 0.88); color: #fff; padding: 6px 14px; font-size: 13px; font-weight: 700; border-left: 4px solid #f59e0b; }
 #combo-badge { top: 68px; left: 50%; transform: translateX(-50%); background: rgba(255, 255, 255, 0.92); border-left: 4px solid var(--orange); padding: 4px 14px; font-size: 13px; font-weight: 800; color: var(--ink); }
 #combo-badge.fever { background: #fff7ed; border-color: #ef4444; color: #dc2626; }
-.grade-banner { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 6px; border: 2px solid var(--orange); background: #fff7ed; }
+#res-body .grade-banner { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 6px; border: 2px solid var(--orange); background: #fff7ed; }
 .grade-banner .g-tag { font-size: 32px; font-weight: 900; line-height: 1; }
 .grade-banner .g-title { font-size: 18px; font-weight: 800; }
-.verify-code { grid-column: 1 / -1; font-size: 13px; color: var(--ink2); text-align: center; padding-top: 6px; border-top: 1px dashed var(--line); }
+#res-body .verify-code { grid-column: 1 / -1; font-size: 13px; color: var(--ink2); justify-content: center; gap: 8px; padding: 8px 0 4px; border-bottom: 0; border-top: 1px dashed var(--line); }
 .verify-code b { color: var(--ink); font-family: monospace; letter-spacing: 1px; }
+#res-body .audit-banner { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; margin-bottom: 4px; border: 2px solid #94a3b8; background: #f8fafc; }
+#res-body .audit-banner.pure { border-color: #16a34a; background: #f0fdf4; }
+#res-body .audit-banner.mixed { border-color: #ea580c; background: #fff7ed; }
+#res-body .audit-banner.kb { border-color: #dc2626; background: #fef2f2; }
+.audit-banner .a-tag { font-size: 16px; font-weight: 900; }
+.audit-banner.pure .a-tag { color: #15803d; }
+.audit-banner.mixed .a-tag { color: #c2410c; }
+.audit-banner.kb .a-tag { color: #b91c1c; }
+.audit-banner .a-sub { font-size: 12px; color: var(--ink2); font-weight: 600; text-align: right; }
+#st-dev.pure { color: #16a34a; }
+#st-dev.mixed { color: #ea580c; }
+#st-dev.kb { color: #dc2626; }
 #hud-br { right: 18px; bottom: 18px; width: 296px; padding: 10px 16px 12px; text-align: right; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); border-left: 0; border-right: 4px solid var(--orange); }
 #wp-name { font-size: 15px; color: var(--ink2); }
 #wp-ammo b { font-size: 44px; line-height: 1; }
