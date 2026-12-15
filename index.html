@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨将手柄靶场 · 3D 射击训练</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="xhair"></canvas>
+
+<div id="fx-hurt"></div>
+
+<div id="hud" class="hidden">
+  <div id="hud-top" class="card">
+    <div id="hud-mode">自由靶场</div>
+    <div id="hud-timer">--</div>
+    <div id="hud-score">0</div>
+  </div>
+  <div id="hud-stats" class="card">
+    <div><span>击倒</span><b id="st-kills">0</b></div>
+    <div><span>命中率</span><b id="st-acc">0%</b></div>
+    <div><span>爆头</span><b id="st-head">0</b></div>
+    <div><span>一梭子击倒</span><b id="st-oneclip">0</b></div>
+  </div>
+  <div id="hud-bl" class="card">
+    <div class="bar-label"><span id="hp-text">100</span><em>生命</em></div>
+    <div class="bar"><i id="hp-bar"></i></div>
+    <div class="bar-label"><span id="sh-text">100</span><em>护甲</em></div>
+    <div class="segs" id="sh-segs"><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="hud-br" class="card">
+    <div id="wp-name">M4-迅影 突击步枪</div>
+    <div id="wp-ammo"><b>28</b><span>/ 28</span></div>
+    <div id="wp-sub">1x 红点镜</div>
+    <div class="bar thin"><i id="rl-bar"></i></div>
+    <div id="wp-slots"></div>
+  </div>
+  <div id="hud-hint"></div>
+  <div id="dmg-layer"></div>
+  <div id="toast"></div>
+  <div id="killfeed"></div>
+</div>
+
+<div id="telemetry" class="card"><canvas id="tele" width="260" height="120"></canvas></div>
+
+<div id="screen" class="hidden">
+  <div class="panel card">
+    <div class="panel-head">
+      <div>
+        <div id="scr-title">墨将靶场</div>
+        <div id="scr-sub">MOJHON XInput 手柄射击体验场</div>
+      </div>
+      <div id="pad-badge" class="badge off">未检测到手柄</div>
+    </div>
+    <div class="panel-body">
+      <div id="menu-list"></div>
+      <div id="side">
+        <canvas id="tele2" width="300" height="150"></canvas>
+        <div id="side-text"></div>
+      </div>
+    </div>
+    <div id="scr-foot"></div>
+  </div>
+</div>
+
+<div id="result" class="hidden">
+  <div class="panel card narrow">
+    <div id="res-title">挑战结束</div>
+    <div id="res-body"></div>
+    <div id="res-foot">A 再来一局　B 返回大厅</div>
+  </div>
+</div>
+
+<script src="game.bundle.js"></script>
+</body>
+</html>
