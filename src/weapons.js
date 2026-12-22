@@ -1,4 +1,4 @@
-// 武器数据、后坐力表、第一人称枪模
+// 武器数据、后坐力表、倍镜手感补偿、第一人称枪模与流畅惯性/三段换弹动画
 import * as THREE from 'three';
 
 // 后坐力：每发 [水平度, 垂直度]（水平正=向右），按发序循环
@@ -8,41 +8,46 @@ export const WEAPONS = [
   {
     id: 'm4', name: 'M4-迅影 突击步枪', short: '迅影', kind: 'ar', rpm: 810, mag: 28, auto: true,
     dmg: 14, head: 25, pellets: 1, hipSpread: 1.1, adsSpread: 0.12, reload: 2.0, range: 220,
-    recoil: pat(28, i => [i < 8 ? 0.10 + i * 0.01 : (i < 18 ? 0.22 : -0.2) , 0.55 - Math.min(i, 14) * 0.012]),
+    recoil: pat(28, i => [i < 8 ? 0.10 + i * 0.01 : (i < 18 ? 0.22 : -0.2), 0.55 - Math.min(i, 14) * 0.012]),
+    camKick: 0.34, camShake: 0.0045, fovPunch: 0.006, recoilRecover: 0.58, rumble: [0.22, 0.36, 26, 1],
     color: 0x3a5a8c, accent: 0xF55B00, len: 0.62, optic: 'dot',
   },
   {
     id: 's9', name: 'S9-疾风 冲锋枪', short: '疾风', kind: 'smg', rpm: 1080, mag: 24, auto: true,
     dmg: 11, head: 17, pellets: 1, hipSpread: 1.5, adsSpread: 0.2, reload: 1.9, range: 160,
     recoil: pat(24, i => [Math.sin(i * 1.9) * 0.1, 0.42 + (i < 6 ? i * 0.02 : 0.1)]),
+    camKick: 0.24, camShake: 0.0032, fovPunch: 0.004, recoilRecover: 0.52, rumble: [0.14, 0.38, 22, 1],
     color: 0x6a4a2a, accent: 0xffc23a, len: 0.5, optic: 'dot',
   },
   {
     id: 'ak', name: 'AK-重锤 重型步枪', short: '重锤', kind: 'ar', rpm: 600, mag: 25, auto: true,
     dmg: 18, head: 32, pellets: 1, hipSpread: 1.2, adsSpread: 0.1, reload: 2.7, range: 240,
     recoil: pat(25, i => [(Math.floor(i / 3) % 2 === 0 ? 1 : -1) * (0.16 + (i % 3) * 0.06), 0.62 - Math.min(i, 12) * 0.014]),
+    camKick: 0.46, camShake: 0.0068, fovPunch: 0.009, recoilRecover: 0.56, rumble: [0.36, 0.34, 34, 1],
     color: 0x7a3a2a, accent: 0x66ddff, len: 0.7, optic: 'dot',
   },
   {
     id: 'v8', name: 'V8-穿甲 左轮手枪', short: '左轮', kind: 'pistol', rpm: 165, mag: 8, auto: false,
     dmg: 45, head: 86, pellets: 1, hipSpread: 1.8, adsSpread: 0.02, reload: 2.1, range: 300,
-    recoil: pat(8, i => [(i % 2 ? -0.18 : 0.18), 2.6]),
+    recoil: pat(8, i => [(i % 2 ? -0.18 : 0.18), 2.35]),
+    camKick: 1.25, camShake: 0.013, fovPunch: 0.016, recoilRecover: 0.88, rumble: [0.68, 0.50, 62, 2],
     color: 0x2f6f5f, accent: 0xff4d4d, len: 0.36, optic: 'iron',
   },
   {
     id: 'g9', name: 'G9-星爆 蓄能霰弹枪', short: '星爆', kind: 'shotgun', rpm: 68, mag: 5, auto: false,
     dmg: 11, head: 14, pellets: 9, hipSpread: 4.2, adsSpread: 2.6, reload: 2.2, range: 60, choke: 1.2,
-    recoil: pat(5, i => [(i % 2 ? -0.3 : 0.3), 3.4]),
+    recoil: pat(5, i => [(i % 2 ? -0.3 : 0.3), 3.1]),
+    camKick: 1.65, camShake: 0.020, fovPunch: 0.024, recoilRecover: 0.90, rumble: [0.95, 0.65, 105, 2],
     color: 0x5a2a6a, accent: 0xffd23a, len: 0.58, optic: 'iron',
   },
 ];
 
-// 瞄具倍率（世界 FOV 由 player 计算）
+// 瞄具倍率（世界 FOV 由 player 计算；sensMul 为等屏距开镜转速补偿）
 export const SCOPES = [
-  { name: '1x 红点镜', short: '1x红点', mul: 0.72, tier: 1 },
-  { name: '2x 战术镜', short: '2x战术', mul: 0.50, tier: 2 },
-  { name: '3x 中距镜', short: '3x中距', mul: 0.34, tier: 3 },
-  { name: '1x 热感红框镜', short: '1x热感', mul: 0.72, tier: 4, threat: true },
+  { name: '1x 红点镜', short: '1x红点', mul: 0.72, sensMul: 1.00, tier: 1 },
+  { name: '2x 战术镜', short: '2x战术', mul: 0.50, sensMul: 0.72, tier: 2 },
+  { name: '3x 中距镜', short: '3x中距', mul: 0.34, sensMul: 0.52, tier: 3 },
+  { name: '1x 热感红框镜', short: '1x热感', mul: 0.72, sensMul: 1.00, tier: 4, threat: true },
 ];
 
 // 四大配件品级（0 白板 -> 4 金配）
@@ -148,8 +153,15 @@ export function buildGunModel(def) {
   g.add(box(0.054, 0.012, 0.03, acc, 0, 0.0, L * 0.2));
   // 握把
   const grip = box(0.05, 0.14, 0.06, dark, 0, -0.11, -L * 0.05); grip.rotation.x = 0.35; g.add(grip);
-  // 弹匣
-  if (def.kind !== 'shotgun') { const mg = box(0.05, def.kind === 'smg' ? 0.2 : 0.15, 0.07, dark, 0, -0.14, -L * 0.3); mg.rotation.x = def.kind === 'ar' ? 0.12 : 0; g.add(mg); }
+  // 弹匣（保存引用以支持三段换弹动画）
+  let magMesh = null;
+  if (def.kind !== 'shotgun') {
+    magMesh = box(0.05, def.kind === 'smg' ? 0.2 : 0.15, 0.07, dark, 0, -0.14, -L * 0.3);
+    magMesh.rotation.x = def.kind === 'ar' ? 0.12 : 0;
+    magMesh.userData.baseY = -0.14;
+    g.add(magMesh);
+  }
+  g.userData.mag = magMesh;
   // 枪托
   if (def.kind !== 'pistol') g.add(box(0.036, 0.06, 0.2, body, 0, -0.012, L * 0.12));
   // 装饰灯条
@@ -178,11 +190,20 @@ export function buildGunModel(def) {
     glow.scale.set(1, 1, 0.01); g.add(glow); g.userData.glow = glow;
   }
   g.userData.muzzle = new THREE.Vector3(0, 0.02, -L * 1.05);
-  // 枪口焰（十字星）
-  const fm = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, depthTest: false });
+  // 升级多层枪口焰（炽白内核 + 橙金八角星芒）
+  const outerMat = new THREE.MeshBasicMaterial({ color: 0xff9d3a, transparent: true, opacity: 0.88, depthTest: false });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff7dc, transparent: true, opacity: 0.96, depthTest: false });
   const fl = new THREE.Group();
-  const f1 = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.025), fm), f2 = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 0.16), fm);
-  fl.add(f1); fl.add(f2); fl.position.copy(g.userData.muzzle); fl.visible = false; fl.renderOrder = 11; g.add(fl);
+  const scaleF = def.kind === 'shotgun' ? 1.55 : def.kind === 'pistol' ? 1.25 : 1.0;
+  for (let k = 0; k < 4; k++) {
+    const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.18 * scaleF, 0.026 * scaleF), outerMat);
+    ray.rotation.z = (k * Math.PI) / 4;
+    fl.add(ray);
+  }
+  const core = new THREE.Mesh(new THREE.CircleGeometry(0.042 * scaleF, 10), coreMat);
+  core.position.z = 0.002;
+  fl.add(core);
+  fl.position.copy(g.userData.muzzle); fl.visible = false; fl.renderOrder = 11; g.add(fl);
   g.userData.flash = fl;
   g.userData.sightY = sightY;
   // 第一人称奶娃双手持枪（不遮挡枪身和红点，左右爪清晰同框）
@@ -265,7 +286,7 @@ function buildMeleeModels() {
   return { blade, neon, fist, kick };
 }
 
-/** 第一人称枪模与近战兵器动画 */
+/** 第一人称枪模与近战兵器动画（带冲刺/滑铲/横移/落地弹簧惯性与三段式换弹） */
 export class GunView {
   constructor(scene) {
     this.scene = scene;
@@ -283,8 +304,11 @@ export class GunView {
     this.meleeRoot.visible = false;
     this.holder.add(this.meleeRoot);
     this.meleeT = 0; this.meleeTotal = 0.5; this.meleeKind = 'blade'; this.meleeHit = false;
-    this.kick = 0; this.kickRot = 0; this.pump = 0; this.swapT = 1; this.bob = 0; this.adsT = 0; this.sway = new THREE.Vector2();
-    this.flash = new THREE.PointLight(0xffc070, 0, 4);
+    this.kick = 0; this.kickRot = 0; this.kickRoll = 0; this.pump = 0;
+    this.swapT = 1; this.bob = 0; this.adsT = 0;
+    this.sprintT = 0; this.slideT = 0; this.strafeTilt = 0; this.landSmooth = 0;
+    this.sway = new THREE.Vector2();
+    this.flash = new THREE.PointLight(0xffc070, 0, 5);
     this.scene.add(this.flash);
     this.flashT = 0;
   }
@@ -301,21 +325,41 @@ export class GunView {
     Object.entries(this.meleeModels).forEach(([k, m]) => { m.visible = k === this.meleeKind; });
     this.meleeRoot.visible = true;
   }
-  fire() { this.kick = Math.min(1, this.kick + 0.6); this.kickRot = 1; this.flashT = 0.04; this.pump = this.cur === 4 ? 1 : 0; }
+  fire() {
+    const heavy = this.cur === 4 ? 1.35 : this.cur === 3 ? 1.15 : this.cur === 2 ? 0.85 : 0.65;
+    this.kick = Math.min(1.4, this.kick + heavy);
+    this.kickRot = Math.min(1.4, this.kickRot + heavy);
+    this.kickRoll = (Math.random() - 0.5) * 0.08 * heavy;
+    this.flashT = this.cur === 4 ? 0.055 : 0.038;
+    this.pump = this.cur === 4 ? 1 : 0;
+  }
   update(dt, s) {
-    this.adsT += (s.ads - this.adsT) * Math.min(1, dt * 14);
-    this.swapT = Math.min(1, this.swapT + dt * 4);
-    this.kick *= Math.pow(0.0005, dt); this.kickRot *= Math.pow(0.001, dt);
-    this.pump = Math.max(0, this.pump - dt * 1.3);
-    this.bob += dt * (6 + s.speed * 0.5) * (s.grounded ? 1 : 0.2);
-    this.sway.x += (-s.lookX * 0.0006 - this.sway.x) * Math.min(1, dt * 8);
-    this.sway.y += (-s.lookY * 0.0006 - this.sway.y) * Math.min(1, dt * 8);
+    this.adsT += (s.ads - this.adsT) * Math.min(1, dt * 16);
+    this.swapT = Math.min(1, this.swapT + dt * 4.5);
+    this.kick *= Math.pow(0.00018, dt);
+    this.kickRot *= Math.pow(0.00045, dt);
+    this.kickRoll *= Math.pow(0.001, dt);
+    this.pump = Math.max(0, this.pump - dt * 1.45);
+    this.bob += dt * (6 + s.speed * 0.55) * (s.grounded ? 1 : 0.25);
+
+    // 冲刺 / 滑铲 / 横移 / 落地平滑弹簧插值（彻底告别硬切瞬移）
+    const targetSprint = (s.sprint && !s.ads && !(s.reloadP >= 0)) ? 1 : 0;
+    const targetSlide = (s.slide && !s.ads) ? 1 : 0;
+    this.sprintT += (targetSprint - this.sprintT) * Math.min(1, dt * 11);
+    this.slideT += (targetSlide - this.slideT) * Math.min(1, dt * 12);
+    const targetStrafe = (s.strafe || 0) * (1 - this.adsT * 0.72);
+    this.strafeTilt += (targetStrafe - this.strafeTilt) * Math.min(1, dt * 10);
+    const targetLand = s.landDip || 0;
+    this.landSmooth += (targetLand - this.landSmooth) * Math.min(1, dt * 18);
+
+    this.sway.x += (-s.lookX * 0.00065 - this.sway.x) * Math.min(1, dt * 9);
+    this.sway.y += (-s.lookY * 0.00065 - this.sway.y) * Math.min(1, dt * 9);
 
     // 近战动画进度
     let gunHide = 0;
     if (this.meleeT > 0) {
       this.meleeT = Math.max(0, this.meleeT - dt);
-      const u = 1 - this.meleeT / this.meleeTotal; // 0 -> 1
+      const u = 1 - this.meleeT / this.meleeTotal;
       gunHide = u < 0.7 ? Math.min(1, u / 0.14) : Math.max(0, (1 - u) / 0.30);
       const mm = this.meleeModels[this.meleeKind];
       const sl = mm.userData.slash;
@@ -330,7 +374,6 @@ export class GunView {
         this.meleeRoot.rotation.set(0, 0.2 - punch * 0.3, -0.35 * punch);
         if (sl) { sl.material.opacity = u > 0.06 && u < 0.60 ? (1 - (u - 0.06) / 0.54) * (this.meleeHit ? 0.95 : 0.6) : 0; sl.scale.setScalar(0.7 + punch * 1.1); }
       } else {
-        // 短刃 & 折刀：高位斜切挥砍 + 收刀旋转
         const swing = u < 0.34 ? Math.sin((u / 0.34) * Math.PI * 0.5) : Math.max(0, 1 - (u - 0.34) / 0.66);
         const arc = u < 0.36 ? (u / 0.36) * 2 - 1 : 1;
         this.meleeRoot.position.set(0.16 - arc * 0.14, -0.06 - Math.abs(arc) * 0.04, -0.34 - swing * 0.12);
@@ -346,25 +389,76 @@ export class GunView {
     const sy = m.userData.sightY;
     const hip = new THREE.Vector3(0.2, -0.2, -0.38), ads = new THREE.Vector3(0, -sy, -0.28);
     const p = hip.clone().lerp(ads, a);
-    const bobAmt = (1 - a * 0.9) * Math.min(1, s.speed / 8) * 0.012;
-    p.x += Math.sin(this.bob) * bobAmt + this.sway.x * (1 - a * 0.7);
-    p.y += Math.abs(Math.cos(this.bob)) * bobAmt + this.sway.y * (1 - a * 0.7);
-    p.z += this.kick * 0.035 * (1 - a * 0.5);
-    p.y -= (1 - this.swapT) * 0.25 + gunHide * 0.42;
-    let rx = this.kickRot * 0.04 * (1 - a * 0.5) - gunHide * 0.5, rz = 0;
-    if (s.sprint && !s.ads) { p.x -= 0.06; p.y -= 0.04; rx += -0.15; rz = 0.25; }
-    if (s.reloadP >= 0) {
-      const k = Math.sin(Math.min(1, s.reloadP) * Math.PI);
-      p.y -= k * 0.12; p.x += k * 0.04; rx -= k * 0.5; rz = k * 0.5;
+    const bobAmt = (1 - a * 0.9) * Math.min(1, s.speed / 7.5) * 0.013;
+    p.x += Math.sin(this.bob) * bobAmt + this.sway.x * (1 - a * 0.72);
+    p.y += Math.abs(Math.cos(this.bob)) * bobAmt + this.sway.y * (1 - a * 0.72) - this.landSmooth * 0.18;
+    p.z += this.kick * 0.042 * (1 - a * 0.45);
+    const swapEase = 1 - Math.pow(1 - this.swapT, 3);
+    p.y -= (1 - swapEase) * 0.26 + gunHide * 0.42;
+
+    let rx = this.kickRot * 0.055 * (1 - a * 0.45) - gunHide * 0.5 - this.landSmooth * 0.25;
+    let ry = 0;
+    let rz = -this.strafeTilt * 0.085 + this.kickRoll * (1 - a * 0.5);
+
+    // 冲刺与滑铲平滑姿态
+    if (this.sprintT > 0.001) {
+      p.x -= 0.065 * this.sprintT;
+      p.y -= 0.042 * this.sprintT;
+      rx += -0.16 * this.sprintT;
+      ry += 0.22 * this.sprintT;
+      rz += 0.28 * this.sprintT;
     }
+    if (this.slideT > 0.001) {
+      p.x -= 0.03 * this.slideT;
+      p.y -= 0.035 * this.slideT;
+      rz += 0.34 * this.slideT;
+    }
+
+    // 三段式战术 / 空仓换弹动画（含弹匣拔出与拍入动作）
+    const mag = m.userData.mag;
+    if (mag) mag.position.y = mag.userData.baseY;
+    if (s.reloadP >= 0) {
+      const rp = Math.min(1, s.reloadP);
+      const tac = !!s.reloadTactical;
+      const tilt = Math.sin(rp * Math.PI);
+      p.y -= tilt * 0.09;
+      p.x += tilt * 0.035;
+      rx += (rp < 0.65 ? -0.32 : -0.18) * tilt;
+      rz += 0.55 * tilt;
+      if (mag) {
+        if (rp < 0.35) {
+          // 拔出旧弹匣
+          const u = rp / 0.35;
+          mag.position.y = mag.userData.baseY - u * 0.22;
+        } else if (rp < 0.72) {
+          // 插入新弹匣 + 拍实顿挫
+          const u = (rp - 0.35) / 0.37;
+          mag.position.y = mag.userData.baseY - (1 - u) * 0.22;
+          if (u > 0.82) p.y += Math.sin(((u - 0.82) / 0.18) * Math.PI) * 0.028;
+        }
+      }
+      if (!tac && rp >= 0.70 && rp <= 0.94) {
+        // 空仓换弹专属：拉栓上膛后挫感
+        const u = (rp - 0.70) / 0.24;
+        const jerk = Math.sin(u * Math.PI);
+        p.z += jerk * 0.045;
+        rx += jerk * 0.12;
+      }
+    }
+
     this.root.position.copy(p);
-    this.root.rotation.set(rx, 0, rz);
-    if (this.cur === 4) m.position.z = Math.sin(this.pump * Math.PI) * 0.05; else m.position.z = 0;
+    this.root.rotation.set(rx, ry, rz);
+    if (this.cur === 4) m.position.z = Math.sin(this.pump * Math.PI) * 0.065; else m.position.z = 0;
     if (m.userData.glow) m.userData.glow.scale.z = 0.01 + s.choke;
     this.flashT = Math.max(0, this.flashT - dt);
     const mp = m.userData.muzzle.clone().applyMatrix4(this.root.matrixWorld);
     this.flash.position.copy(mp);
-    this.flash.intensity = this.flashT > 0 ? 6 : 0;
-    if (m.userData.flash) { m.userData.flash.visible = this.flashT > 0; m.userData.flash.rotation.z = Math.random() * 3; }
+    this.flash.intensity = this.flashT > 0 ? 7.5 : 0;
+    if (m.userData.flash) {
+      m.userData.flash.visible = this.flashT > 0;
+      m.userData.flash.rotation.z = Math.random() * Math.PI;
+      const fs = 0.85 + Math.random() * 0.35;
+      m.userData.flash.scale.setScalar(fs);
+    }
   }
 }
