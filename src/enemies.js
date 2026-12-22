@@ -1,4 +1,4 @@
-// 多姿势「奶娃」3D 靶人、护甲、AI、粒子/冲击波/刀芒/淘汰特效与对枪AI
+// 多姿势「奶娃」3D 靶人、护甲、AI、粒子/弹壳/冲击波/刀芒/淘汰特效与对枪AI
 import * as THREE from 'three';
 import { sfx } from './audio.js';
 import { getCombatLevel } from './settings.js';
@@ -124,7 +124,7 @@ function rayAABB(o, d, mn, mx, max) {
   return tmin;
 }
 
-// ———————— 粒子、弹道、冲击波、3D刀芒 ————————
+// ———————— 粒子、弹道、抛壳、冲击波、3D刀芒 ————————
 export class Particles {
   constructor(scene, n = 120) {
     this.scene = scene; this.items = [];
@@ -135,15 +135,24 @@ export class Particles {
       this.items.push({ m, v: new THREE.Vector3(), life: 0, max: 1, grav: 9 });
     }
     this.tracers = [];
-    const tg = new THREE.CylinderGeometry(0.012, 0.012, 1, 4); tg.rotateX(Math.PI / 2); tg.translate(0, 0, 0.5);
-    for (let i = 0; i < 14; i++) {
+    const tg = new THREE.CylinderGeometry(0.013, 0.013, 1, 4); tg.rotateX(Math.PI / 2); tg.translate(0, 0, 0.5);
+    for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true }));
       m.visible = false; scene.add(m);
       this.tracers.push({ m, life: 0 });
     }
+    // 抛弹壳池（黄铜弹壳 / 霰弹红壳）
+    this.shells = [];
+    const shg = new THREE.CylinderGeometry(0.009, 0.009, 0.036, 6);
+    shg.rotateZ(Math.PI / 2);
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(shg, new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.75, roughness: 0.3, transparent: true }));
+      m.visible = false; scene.add(m);
+      this.shells.push({ m, v: new THREE.Vector3(), rv: new THREE.Vector3(), life: 0, max: 0.9 });
+    }
     this.waves = [];
     const wg = new THREE.RingGeometry(0.32, 0.46, 28);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
       m.visible = false; m.renderOrder = 8; scene.add(m);
       this.waves.push({ m, life: 0, max: 0.3, s0: 0.3, s1: 1.8 });
@@ -185,8 +194,30 @@ export class Particles {
   tracer(from, to, color = 0xffe0a0) {
     for (const t of this.tracers) {
       if (t.life > 0) continue;
-      t.life = 0.07; t.m.visible = true; t.m.material.color.setHex(color);
+      t.life = 0.08; t.m.visible = true; t.m.material.color.setHex(color);
       t.m.position.copy(from); t.m.lookAt(to); t.m.scale.set(1, 1, from.distanceTo(to));
+      return;
+    }
+  }
+  shell(pos, rightDir, upDir, fwdDir, kind = 'ar') {
+    for (const s of this.shells) {
+      if (s.life > 0) continue;
+      s.life = s.max = 0.75 + Math.random() * 0.25;
+      s.m.position.copy(pos);
+      s.m.visible = true;
+      s.m.material.opacity = 1;
+      const isShotgun = kind === 'shotgun';
+      s.m.material.color.setHex(isShotgun ? 0xdc3522 : 0xf0c24d);
+      s.m.scale.set(isShotgun ? 1.6 : 1.0, isShotgun ? 1.5 : 1.0, isShotgun ? 1.5 : 1.0);
+      const rSpd = 2.0 + Math.random() * 1.1;
+      const uSpd = 1.4 + Math.random() * 0.8;
+      const fSpd = (Math.random() - 0.35) * 0.8;
+      s.v.set(
+        rightDir.x * rSpd + upDir.x * uSpd + fwdDir.x * fSpd,
+        rightDir.y * rSpd + upDir.y * uSpd + fwdDir.y * fSpd,
+        rightDir.z * rSpd + upDir.z * uSpd + fwdDir.z * fSpd
+      );
+      s.rv.set(12 + Math.random() * 14, 10 + Math.random() * 14, 14 + Math.random() * 14);
       return;
     }
   }
@@ -248,8 +279,25 @@ export class Particles {
     }
     for (const t of this.tracers) {
       if (t.life <= 0) continue;
-      t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07);
+      t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.08);
       if (t.life <= 0) t.m.visible = false;
+    }
+    for (const s of this.shells) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) { s.m.visible = false; continue; }
+      s.v.y -= 14 * dt;
+      s.m.position.addScaledVector(s.v, dt);
+      if (s.m.position.y < 0.02) {
+        s.m.position.y = 0.02;
+        s.v.y = Math.abs(s.v.y) * 0.38;
+        s.v.x *= 0.6; s.v.z *= 0.6;
+        s.rv.multiplyScalar(0.6);
+      }
+      s.m.rotation.x += s.rv.x * dt;
+      s.m.rotation.y += s.rv.y * dt;
+      s.m.rotation.z += s.rv.z * dt;
+      s.m.material.opacity = Math.min(1, (s.life / s.max) * 2.2);
     }
     for (const w of this.waves) {
       if (w.life <= 0) continue;
@@ -631,8 +679,8 @@ export class Enemies {
       boss: !!opts.boss, gold: !!opts.gold, fanCount: opts.fanCount || 1,
       ttl: opts.ttl ?? -1, bossJumpCd: 3.5 + Math.random() * 2,
       expoKind: opts.expoKind || '', expoPts: opts.expoPts || 0,
-      alive: true, deadT: 0, strafe: !!opts.strafe, minX: opts.minX ?? x - 8, maxX: opts.maxX ?? x + 8, vx: 0, dir: Math.random() < 0.5 ? -1 : 1,
-      speed: opts.speed || 4, changeT: 0, stopT: 0, crouch: 0, crouchT: 0, shoot: !!opts.shoot, fireT: 0.9 + Math.random() * 1.4, hitFlash: 0,
+      alive: true, deadT: 0, strafe: !!opts.strafe, minX: opts.minX ?? x - 8, maxX: opts.maxX ?? x + 8, vx: 0, vz: 0, dir: Math.random() < 0.5 ? -1 : 1,
+      speed: opts.speed || 4, changeT: 0, stopT: 0, crouch: 0, crouchT: 0, shoot: !!opts.shoot, fireT: 0.9 + Math.random() * 1.4, hitFlash: 0, hitKick: 0, headKick: 0,
       respawnT: opts.respawnT ?? 3, jumpV: 0, spot: opts.spot ?? -1, home: [x, z, opts.y || 0], opts: { ...opts, pose },
       phase: Math.random() * 6, kbVx: 0, kbVz: 0, staggerT: 0, _popFx: false,
       duel: !!opts.duel, coverX: x, duelState: 'cover', duelT: opts.duelT ?? (0.4 + Math.random() * 0.8), peekDir: Math.random() < 0.5 ? -1 : 1, burstLeft: 0,
@@ -836,12 +884,20 @@ export class Enemies {
   damage(e, part, dmg) {
     if (!e.alive) return null;
     if (part === 'legs') dmg *= 0.9;
+    const wasShielded = e.shield > 0;
     let rest = dmg, shieldBroken = false;
     if (e.shield > 0) {
       const a = Math.min(e.shield, rest); e.shield -= a; rest -= a;
       if (e.shield <= 0) shieldBroken = true;
     }
     if (rest > 0) e.hp -= rest;
+    // 受击物理仰头/后仰抖动 + 破甲冲击波与短暂硬直
+    e.hitKick = 1;
+    if (part === 'head') e.headKick = 1;
+    if (shieldBroken) {
+      if (!e.boss) e.staggerT = Math.max(e.staggerT, 0.18);
+      this.fx.shockwave(new THREE.Vector3(e.x, e.y + 1.15 * (e.scale || 1), e.z), ARMOR[e.armor].color || 0x7dd3fc, 1.85, 0.34);
+    }
     let killed = false;
     if (e.hp <= 0) {
       e.hp = 0; killed = true; e.alive = false; e.deadT = 0;
@@ -853,7 +909,7 @@ export class Enemies {
     }
     e.hitFlash = 0.12;
     this._barUpdate(e);
-    return { dealt: dmg, shieldBroken, killed };
+    return { dealt: dmg, shieldBroken, killed, wasShielded };
   }
 
   update(dt, player) {
@@ -967,6 +1023,7 @@ export class Enemies {
           const spd = e.speed * (e.pursuing && e.role !== 'rush' ? 1.15 : 1);
           e.vx = (mx / ml) * spd;
           const vz = (mz / ml) * spd;
+          e.vz = vz;
           const prevX = e.x, prevZ = e.z;
           e.x += e.vx * dt; e.z += vz * dt;
           this._tmpPos.set(e.x, e.y, e.z);
@@ -998,6 +1055,7 @@ export class Enemies {
             }
           }
         } else if (e.duel) {
+          e.vz = 0;
           const coverMul = duelLv ? duelLv.coverTimeMul : 1.0;
           const burstCnt = duelLv ? duelLv.burstCount : 3;
           const burstInt = duelLv ? duelLv.burstInterval : 0.22;
@@ -1035,6 +1093,7 @@ export class Enemies {
           this.world.collide(this._tmpPos, 0.42, 1.7);
           e.x = this._tmpPos.x; e.z = this._tmpPos.z;
         } else {
+          e.vz = 0;
           if (e.strafe) {
             e.changeT -= dt;
             if (e.stopT > 0) { e.stopT -= dt; e.vx *= 0.8; }
@@ -1069,6 +1128,8 @@ export class Enemies {
         e.crouchT = Math.max(0, e.crouchT - dt);
         e.crouch += ((e.crouchT > 0 ? 1 : 0) - e.crouch) * Math.min(1, dt * 12);
         e.staggerT = Math.max(0, e.staggerT - dt);
+        e.hitKick = Math.max(0, e.hitKick - dt * 7);
+        e.headKick = Math.max(0, e.headKick - dt * 6);
 
         // 不同姿势的专属奶娃动画
         const sp = Math.hypot(e.vx, e.kbVx);
@@ -1105,7 +1166,7 @@ export class Enemies {
         }
         m.bodyRoot.position.y = bodyY;
         m.bodyRoot.rotation.set(
-          bodyPitch + (e.staggerT > 0 ? -Math.sin((e.staggerT / 0.35) * Math.PI) * 0.40 : 0),
+          bodyPitch + (e.staggerT > 0 ? -Math.sin((e.staggerT / 0.35) * Math.PI) * 0.40 : 0) - e.hitKick * 0.16 - e.headKick * 0.22,
           0,
           bodyRoll
         );
