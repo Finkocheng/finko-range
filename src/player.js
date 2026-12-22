@@ -1,4 +1,4 @@
-// 玩家：移动物理、瞄准（ALC / 辅助瞄准）、射击、后坐力、技能
+// 玩家：移动物理（跳跃缓冲/土狼时间/空中转向/滑铲动态）、瞄准（柔和外圈/倍镜等屏距/气泡辅助瞄准）、双层后坐力与打击感闭环
 import * as THREE from 'three';
 import { pad, BTN, applyCurve } from './gamepad.js';
 import { settings, getAimProfile } from './settings.js';
@@ -26,17 +26,23 @@ export class Player {
     const s = this.world.spawn;
     this.pos.set(s.x, 0, s.z); this.vel.set(0, 0, 0);
     this.yaw = 0; this.pitch = 0; this.pendYaw = 0; this.pendPitch = 0;
+    this.recoilPitchAcc = 0; this.recoilYawAcc = 0;
+    this.visKickPitch = 0; this.visKickYaw = 0;
+    this.fovPunch = 0; this.camRoll = 0; this.landDip = 0; this.strafeNorm = 0;
     this.hp = 100; this.shield = 100; this.shieldRegenCap = 100; this.alive = true; this.sinceHurt = 99;
-    this.grounded = true; this.sliding = false; this.slideT = 0; this.crouching = false; this.sprinting = false; this.sprintOff = 0;
+    this.grounded = true; this.coyoteT = 0; this.jumpBuf = 0;
+    this.sliding = false; this.slideT = 0; this.slideDirSign = 1; this._slideFxT = 0;
+    this.crouching = false; this.sprinting = false; this.sprintOff = 0;
     this.eye = 1.65;
     this.attach = { mag: 0, muzzle: 0, stock: 0 };
     this.weapon = 0; this.lastWeapon = 1; this.ammo = WEAPONS.map((w, i) => this.getMag(i));
     this.goldReloadT = WEAPONS.map(() => 0);
     this.fireCd = 0; this.shotIdx = 0; this.sinceShot = 9; this.semiBuf = 0; this.trigPrev = false;
     this.reloading = false; this.tacticalReload = false; this.reloadT = 0; this.reloadTotal = 1; this.swapT = 0.3;
-    this.ads = 0; this.scope = 0; this.choke = 0;
+    this.ads = 0; this.scope = 0; this.choke = 0; this._chokeReadyPlayed = false;
     this.meleeCd = 0;
-    this.meleeT = 0; this.meleeKind = 'blade'; this.shakeT = 0; this.shakeMag = 0; this.rollKick = 0; this.hitstopT = 0;
+    this.meleeT = 0; this.meleeKind = 'blade'; this.shakeT = 0; this.shakeMag = 0; this.shakeDur = 0.22;
+    this.rollKick = 0; this.hitstopT = 0;
     this.moveSpeed = 0; this.outerHoldT = 0; this.nearPickup = null;
     this.assistTarget = null; this.assistOn = false; this.slowZone = false;
     this.magId = 0; this.stats = this.newStats();
@@ -98,15 +104,25 @@ export class Player {
       if (this.ev.onScope) this.ev.onScope(SCOPES[this.scope]);
     }
     sfx.pickup(pick.tier || 1);
-    pad.rumble(0.25, 0.35, 70);
+    pad.rumble(0.25, 0.35, 70, 2);
     if (this.ev.onPickup) this.ev.onPickup(pick);
   }
 
-  /** tan(vfov/2) 缩放：腰射 1，开镜 = scope.mul */
+  /** tan(vfov/2) 缩放：腰射 1，开镜 = scope.mul，叠加速度感拉宽与开火瞬时脉冲 */
   fovFactor() {
     const z = 1 + (SCOPES[this.scope].mul - 1) * this.ads;
     const meleeZoom = this.meleeT > 0.30 ? 1.05 : 1;
-    return z * (this.sprinting ? 1.03 : 1) * meleeZoom;
+    const moveBoost = this.sliding ? 1.075 : (this.moveSpeed > 9.5 ? 1.055 : (this.sprinting ? 1.03 : 1));
+    const dynBoost = 1 + (moveBoost - 1) * (1 - this.ads * 0.8);
+    return z * dynBoost * meleeZoom * (1 - this.fovPunch);
+  }
+
+  addShake(mag, dur = 0.12) {
+    if (mag >= this.shakeMag || this.shakeT <= 0.02) {
+      this.shakeMag = mag;
+      this.shakeDur = dur;
+      this.shakeT = dur;
+    }
   }
 
   hurt(dmg, from) {
@@ -116,18 +132,19 @@ export class Player {
     if (this.shield > 0) { const a = Math.min(this.shield, rest); this.shield -= a; rest -= a; }
     this.hp -= rest;
     sfx.hurt();
-    pad.rumble(0.6, 0.3, 120);
+    this.addShake(0.022, 0.16);
+    pad.rumble(0.65, 0.35, 125, 3);
     if (this.ev.onHurt) this.ev.onHurt(dmg, from);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; if (this.ev.onDeath) this.ev.onDeath(); }
   }
 
   readIntent() {
-    const I = { mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, fire: false, ads: false, jump: false, crouchP: false, crouchH: false,
+    const I = { mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, rOuterFactor: 0, fire: false, ads: false, jump: false, crouchP: false, crouchH: false,
       reload: false, swapLast: false, next: 0, melee: false, sprintBtn: false, scope: false, num: -1 };
     this.device = kb.lastActive > pad.lastActive ? 'kb' : (pad.connected ? 'pad' : 'kb');
     if (pad.connected) {
       I.mx += pad.lx; I.my += -pad.ly;
-      I.rx = pad.rx; I.ry = pad.ry; I.lookMag = pad.rmag; I.rAtOuter = pad.rAtOuter;
+      I.rx = pad.rx; I.ry = pad.ry; I.lookMag = pad.rmag; I.rAtOuter = pad.rAtOuter; I.rOuterFactor = pad.rOuterFactor || 0;
       I.fire = I.fire || pad.down[BTN.RT]; I.ads = I.ads || pad.down[BTN.LT];
       I.jump = I.jump || pad.pressed[BTN.A]; I.crouchP = I.crouchP || pad.pressed[BTN.B]; I.crouchH = I.crouchH || pad.down[BTN.B];
       I.reload = I.reload || pad.pressed[BTN.X]; I.swapLast = I.swapLast || pad.pressed[BTN.Y];
@@ -143,7 +160,8 @@ export class Player {
     if (kx || ky) { const m = Math.hypot(kx, ky); I.mx += kx / m; I.my += ky / m; }
     const m2 = Math.hypot(I.mx, I.my); if (m2 > 1) { I.mx /= m2; I.my /= m2; }
     if (kb.mdx || kb.mdy) {
-      const ms = this.ads > 0.5 ? 0.045 : 0.07;
+      const scopeSens = 1 + ((SCOPES[this.scope].sensMul ?? 1) - 1) * this.ads;
+      const ms = (this.ads > 0.5 ? 0.048 : 0.07) * scopeSens;
       this.yaw -= kb.mdx * ms * D2R; this.pitch -= kb.mdy * ms * D2R;
     }
     I.fire = I.fire || kb.mb[0]; I.ads = I.ads || kb.mb[2];
@@ -160,20 +178,27 @@ export class Player {
     return I;
   }
 
+  /** 世界空间双层气泡辅助瞄准检索：按奶娃实际体型+距离动态缩放锥角，贴脸跟得住、远处不黏空地 */
   findAssistTarget(cp, fwd) {
-    const cone = (this.ads > 0.5 ? 7.5 : 5.5) * D2R;
-    let best = null, bestA = cone;
+    let best = null, bestScore = Infinity;
+    const extraDeg = this.ads > 0.5 ? 2.6 : 1.9;
     for (const e of this.enemies.list) {
       if (!e.alive) continue;
-      const cy = e.y + 1.2 * (1 - e.crouch * 0.28);
+      const sc = e.scale || 1;
+      const cy = e.y + 1.18 * (1 - e.crouch * 0.28) * sc;
       const dx = e.x - cp.x, dy = cy - cp.y, dz = e.z - cp.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist > 55 || dist < 1) continue;
+      if (dist > 55 || dist < 0.9) continue;
+      const slowCone = clamp(Math.atan2(1.08 * sc, dist) + extraDeg * D2R, 2.2 * D2R, 15.5 * D2R);
       const a = Math.acos(clamp((dx * fwd.x + dy * fwd.y + dz * fwd.z) / dist, -1, 1));
-      if (a < bestA) {
-        const dir = new THREE.Vector3(dx / dist, dy / dist, dz / dist);
-        if (this.world.raycast(cp, dir, dist) < dist - 0.6) continue;
-        best = { e, dist, angle: a }; bestA = a;
+      if (a < slowCone) {
+        const normA = a / slowCone;
+        if (normA < bestScore) {
+          const dir = new THREE.Vector3(dx / dist, dy / dist, dz / dist);
+          if (this.world.raycast(cp, dir, dist) < dist - 0.6) continue;
+          best = { e, dist, angle: a, slowCone, normA, dx, dy, dz };
+          bestScore = normA;
+        }
       }
     }
     return best;
@@ -183,9 +208,12 @@ export class Player {
     this.sinceShot += dt; this.sinceHurt += dt;
     this.meleeCd = Math.max(0, this.meleeCd - dt);
     this.meleeT = Math.max(0, this.meleeT - dt); this.shakeT = Math.max(0, this.shakeT - dt);
-    this.rollKick *= Math.pow(0.002, dt); this.hitstopT = Math.max(0, this.hitstopT - dt);
+    this.rollKick *= Math.pow(0.0015, dt);
+    this.fovPunch *= Math.pow(0.00012, dt);
+    this.landDip *= Math.pow(0.00025, dt);
+    this.hitstopT = Math.max(0, this.hitstopT - dt);
     this.swapT = Math.max(0, this.swapT - dt);
-    if (!this.alive) I = { mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, fire: false, ads: false, jump: false, crouchP: false, crouchH: false, reload: false, swapLast: false, next: 0, melee: false, sprintBtn: false, scope: false, num: -1 };
+    if (!this.alive) I = { mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, rOuterFactor: 0, fire: false, ads: false, jump: false, crouchP: false, crouchH: false, reload: false, swapLast: false, next: 0, melee: false, sprintBtn: false, scope: false, num: -1 };
 
     const cam0 = new THREE.Vector3(this.pos.x, this.pos.y + this.eye, this.pos.z);
     const fwd0 = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
@@ -202,10 +230,20 @@ export class Player {
     if (I.melee && this.meleeCd <= 0) this.melee();
 
     const wantAds = I.ads && this.swapT <= 0.1;
-    this.ads += ((wantAds ? 1 : 0) - this.ads) * Math.min(1, dt * 12 * STOCK_ADS[this.attach.stock]);
+    this.ads += ((wantAds ? 1 : 0) - this.ads) * Math.min(1, dt * 13 * STOCK_ADS[this.attach.stock]);
     if (this.ads < 0.003) this.ads = 0;
-    if (this.weapon === 4 && wantAds && !this.reloading) this.choke = Math.min(1, this.choke + dt / WEAPONS[4].choke);
-    else this.choke = Math.max(0, this.choke - dt * 3);
+    if (this.weapon === 4 && wantAds && !this.reloading) {
+      const prevChoke = this.choke;
+      this.choke = Math.min(1, this.choke + dt / WEAPONS[4].choke);
+      if (this.choke >= 1 && prevChoke < 1 && !this._chokeReadyPlayed) {
+        this._chokeReadyPlayed = true;
+        sfx.chokeReady();
+        pad.rumble(0.18, 0.42, 45, 2);
+      }
+    } else {
+      this.choke = Math.max(0, this.choke - dt * 3);
+      if (this.choke < 0.7) this._chokeReadyPlayed = false;
+    }
 
     this.enemies.setThreatHighlight(!!(SCOPES[this.scope].threat && this.ads > 0.35 && this.alive));
 
@@ -231,9 +269,11 @@ export class Player {
       }
     }
 
-    // 视角（标准 1~8 档 / 5 大响应曲线 / ALC 独立纵向 & 外圈加速滞后）
+    // 视角（标准 1~8 档 / 5 大响应曲线 / ALC + 柔性外圈平滑过渡 + 等屏距倍镜灵敏度）
     const aim = getAimProfile();
-    if (I.rAtOuter) this.outerHoldT += dt; else this.outerHoldT = 0;
+    if (I.rAtOuter) this.outerHoldT += dt * (0.4 + 0.6 * I.rOuterFactor);
+    else this.outerHoldT = Math.max(0, this.outerHoldT - dt * 4.5);
+
     let yawRate = 0, pitchRate = 0;
     const padLook = pad.connected && I.lookMag > 0;
     if (padLook) {
@@ -242,7 +282,7 @@ export class Player {
       const scale = cv / n;
       const cx = (I.rx || 0) * scale, cy = (I.ry || 0) * scale;
       const tAds = this.ads;
-      const scopeComp = 1 + (SCOPES[this.scope].mul - 1) * tAds * 0.35;
+      const scopeComp = 1 + ((SCOPES[this.scope].sensMul ?? 1) - 1) * tAds;
       const baseYaw = aim.yaw + (aim.adsYaw - aim.yaw) * tAds;
       const basePitch = aim.pitch + (aim.adsPitch - aim.pitch) * tAds;
       const exYaw = aim.extraYaw + (aim.adsExtraYaw - aim.extraYaw) * tAds;
@@ -250,38 +290,60 @@ export class Player {
       const rDelay = aim.rampDelay + (aim.adsRampDelay - aim.rampDelay) * tAds;
       const rTime = aim.rampTime + (aim.adsRampTime - aim.rampTime) * tAds;
       let ramp = 0;
-      if (I.rAtOuter && this.outerHoldT >= rDelay) {
+      if (this.outerHoldT > rDelay) {
         ramp = rTime > 0 ? clamp((this.outerHoldT - rDelay) / rTime, 0, 1) : 1;
+        ramp *= I.rAtOuter ? (0.35 + 0.65 * I.rOuterFactor) : 0.65;
       }
       const dirX = (I.rx || 0) / n, dirY = (I.ry || 0) / n;
       yawRate = (-cx * baseYaw - dirX * exYaw * ramp) * scopeComp;
       pitchRate = (-cy * basePitch - dirY * exPitch * ramp) * (settings.invertY ? -1 : 1) * scopeComp;
     }
 
+    // 玩家主动向下压枪时，自动扣减待回正的后坐力累计量，绝不跟压枪打架
+    if (pitchRate < -2 && this.recoilPitchAcc > 0) {
+      this.recoilPitchAcc = Math.max(0, this.recoilPitchAcc + pitchRate * D2R * dt);
+    }
+
+    // 升级版双层气泡辅助瞄准（3D相对速度 + 距离衰减 + 爆头向上微调保护）
     this.assistOn = pad.connected && this.device === 'pad' && settings.assist !== 'off' && this.alive;
     this.assistTarget = null; this.slowZone = false;
     if (this.assistOn) {
       const tg = this.findAssistTarget(cam0, fwd0);
       this.assistTarget = tg;
       if (tg) {
-        const k = settings.assist === 'console' ? 0.6 : 0.4;
-        const coneAng = (this.ads > 0.5 ? 7.5 : 5.5) * D2R;
-        const inner = 1 - clamp(tg.angle / coneAng, 0, 1);
-        const slow = 1 - (settings.assist === 'console' ? 0.42 : 0.32) * Math.min(1, inner * 1.6);
-        if (padLook) { yawRate *= slow; pitchRate *= slow; this.slowZone = true; }
-        if (pad.lmag > 0.15 || padLook) {
+        const distFade = tg.dist > 32 ? clamp(1 - (tg.dist - 32) / 24, 0.25, 1) : 1;
+        const k = (settings.assist === 'console' ? 0.62 : 0.42) * distFade;
+        const inner = 1 - clamp(tg.normA, 0, 1);
+        const slowStrength = (settings.assist === 'console' ? 0.44 : 0.34) * distFade;
+        const slowX = 1 - slowStrength * Math.min(1, inner * 1.65);
+        // 玩家主动向上抬枪拉头时，放宽垂直减速，避免阻滞感
+        const liftingForHead = padLook && (settings.invertY ? I.ry > 0.12 : I.ry < -0.12);
+        const slowY = liftingForHead ? (1 - slowStrength * 0.45 * Math.min(1, inner * 1.4)) : slowX;
+        if (padLook) { yawRate *= slowX; pitchRate *= slowY; this.slowZone = true; }
+        if (pad.lmag > 0.14 || padLook) {
           const e = tg.e;
-          const relVx = e.vx - this.vel.x, relVz = -this.vel.z, relVy = (e.jumpV || 0) - this.vel.y;
+          const relVx = (e.vx || 0) - this.vel.x;
+          const relVz = (e.vz || 0) - this.vel.z;
+          const relVy = (e.jumpV || 0) - this.vel.y;
           const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
           const lat = relVx * rx + relVz * rz;
-          const w = -lat / tg.dist;       // rad/s，正 = 向左转
+          const w = -lat / tg.dist;
           const wy = relVy / tg.dist;
-          const gate = pad.lmag > 0.15 ? 1 : 0.7;
+          const gate = pad.lmag > 0.14 ? 1 : 0.72;
           this.pendYaw += w * k * gate * dt;
-          this.pendPitch += wy * k * 0.3 * gate * dt;
+          if (!liftingForHead) this.pendPitch += wy * k * 0.28 * gate * dt;
+          // 轻微中心磁吸（仅在玩家活动摇杆且准星偏离中心时柔和拉近，不锁死）
+          const targetYaw = Math.atan2(-tg.dx, -tg.dz);
+          let dYaw = targetYaw - this.yaw;
+          while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+          while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+          if (Math.abs(dYaw) < tg.slowCone) {
+            this.pendYaw += dYaw * k * 1.15 * gate * dt;
+          }
         }
       }
     }
+
     this.yaw += yawRate * D2R * dt;
     this.pitch += pitchRate * D2R * dt;
     this._yawRateDeg = Math.abs(yawRate);
@@ -289,17 +351,43 @@ export class Player {
     this.updateMovement(dt, I);
     this.updateWeapon(dt, I);
 
-    const ap = Math.min(1, dt * 26);
+    // 双层后坐力施加 + 停火后智能温和回正 + 视觉弹簧回弹
+    const ap = Math.min(1, dt * 28);
     this.yaw += this.pendYaw * ap; this.pendYaw -= this.pendYaw * ap;
     this.pitch += this.pendPitch * ap; this.pendPitch -= this.pendPitch * ap;
+
+    if (this.sinceShot > 0.11 && (Math.abs(this.recoilPitchAcc) > 0.0002 || Math.abs(this.recoilYawAcc) > 0.0002)) {
+      const recRate = this.def.auto ? 6.5 : 10.5;
+      const step = Math.min(1, dt * recRate);
+      const dp = this.recoilPitchAcc * step;
+      const dy = this.recoilYawAcc * step;
+      this.pitch -= dp;
+      this.yaw -= dy;
+      this.recoilPitchAcc -= dp;
+      this.recoilYawAcc -= dy;
+    }
+    this.visKickPitch *= Math.pow(0.00005, dt);
+    this.visKickYaw *= Math.pow(0.0001, dt);
+
     this.pitch = clamp(this.pitch, -85 * D2R, 85 * D2R);
 
     if (this.alive && this.sinceHurt > 5 && this.shield < this.shieldRegenCap) this.shield = Math.min(this.shieldRegenCap, this.shield + 12 * dt);
 
-    this.camPos.set(this.pos.x, this.pos.y + this.eye, this.pos.z);
-    const sh = this.shakeT > 0 ? this.shakeMag * (this.shakeT / 0.22) : 0;
+    // 动态镜头侧倾（横移微倾 1.8° / 滑铲大倾 7.5°）+ 落地缓冲下沉
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const latSpeed = this.vel.x * rx + this.vel.z * rz;
+    this.strafeNorm = clamp(latSpeed / 6.0, -1, 1);
+    const targetRoll = this.sliding
+      ? (this.slideDirSign * 7.2 * D2R * (1 - this.ads * 0.55))
+      : (-this.strafeNorm * 1.8 * D2R * (1 - this.ads * 0.65));
+    this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 11);
+
+    this.camPos.set(this.pos.x, this.pos.y + this.eye - this.landDip, this.pos.z);
+    const sh = this.shakeT > 0 ? this.shakeMag * (this.shakeT / Math.max(0.05, this.shakeDur)) : 0;
     const sp = sh ? (Math.random() - 0.5) * sh : 0, sy = sh ? (Math.random() - 0.5) * sh : 0;
-    this.camQuat.setFromEuler(new THREE.Euler(clamp(this.pitch + sp, -85 * D2R, 85 * D2R), this.yaw + sy, this.rollKick, 'YXZ'));
+    const finalPitch = clamp(this.pitch + this.visKickPitch + sp, -85 * D2R, 85 * D2R);
+    const finalYaw = this.yaw + this.visKickYaw + sy;
+    this.camQuat.setFromEuler(new THREE.Euler(finalPitch, finalYaw, this.camRoll + this.rollKick, 'YXZ'));
   }
 
   switchTo(i) {
@@ -308,7 +396,8 @@ export class Player {
     this.reloading = false; this.tacticalReload = false;
     this.swapT = 0.35 * STOCK_SWAP[this.attach.stock];
     this.fireCd = Math.max(0, this.fireCd);
-    this.shotIdx = 0; this.choke = 0;
+    this.shotIdx = 0; this.choke = 0; this._chokeReadyPlayed = false;
+    this.recoilPitchAcc = 0; this.recoilYawAcc = 0;
     this.gun.setWeapon(i); sfx.swap();
     if (this.ev.onSwitch) this.ev.onSwitch(WEAPONS[i]);
   }
@@ -330,7 +419,6 @@ export class Player {
     this.meleeT = 0.50;
     this.meleeKind = !this.grounded ? 'kick' : (settings.meleeStyle || 'blade');
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    // 1. 吸附目标搜索（4.4m 锥形范围）
     let lungeTarget = null, bestD = 4.4;
     for (const e of this.enemies.list) {
       if (!e.alive) continue;
@@ -351,7 +439,6 @@ export class Player {
     const hitPtFront = this.camPos.clone().add(new THREE.Vector3(0, 0, -1.35).applyQuaternion(this.camQuat));
     this.fx.slashArc(hitPtFront, this.camQuat, hColor);
 
-    // 2. 命中判定（3.6m）
     let hitEnemy = null, bestHitD = 3.6;
     for (const e of this.enemies.list) {
       if (!e.alive) continue;
@@ -367,14 +454,14 @@ export class Player {
       this.fx.shockwave(hitPt, hColor, 1.9, 0.38);
       this.fx.burst(hitPt, hColor, 20, 6.5, 1.35, 0.55);
       this.fx.burst(hitPt, 0xffffff, 10, 4.8, 1.1, 0.45);
-      this.shakeT = 0.22; this.shakeMag = 0.045;
+      this.addShake(0.045, 0.22);
       this.rollKick = (Math.random() < 0.5 ? -1 : 1) * 0.09;
-      this.hitstopT = 0.035;
+      this.hitstopT = 0.038;
       sfx.meleeHit(this.meleeKind);
-      pad.rumble(1.0, 0.9, 190);
+      pad.rumble(1.0, 0.9, 190, 4);
     } else {
       sfx.meleeSwing(this.meleeKind);
-      pad.rumble(0.22, 0.45, 90);
+      pad.rumble(0.22, 0.45, 90, 2);
     }
     if (this.gun) this.gun.triggerMelee(this.meleeKind, didHit);
     if (this.ev.onMelee) this.ev.onMelee({ kind: this.meleeKind, hit: didHit, color: hColor });
@@ -383,11 +470,17 @@ export class Player {
   updateMovement(dt, I) {
     const world = this.world;
     const wasGrounded = this.grounded;
+    const wasCrouching = this.crouching;
+    const preLandVy = this.vel.y;
     const speedH = Math.hypot(this.vel.x, this.vel.z);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     let wx = fx * I.my + rx * I.mx, wz = fz * I.my + rz * I.mx;
     const wishMag = Math.min(1, Math.hypot(wx, wz));
     if (wishMag > 0) { const l = Math.hypot(wx, wz); wx /= l; wz /= l; }
+
+    // 跳跃预输入缓冲（0.11s）+ 离开平台土狼时间（0.11s）
+    if (I.jump) this.jumpBuf = 0.11; else this.jumpBuf = Math.max(0, this.jumpBuf - dt);
+    if (this.grounded) this.coyoteT = 0.11; else this.coyoteT = Math.max(0, this.coyoteT - dt);
 
     if (I.sprintBtn) this.sprintLatch = !this.sprintLatch;
     if (wishMag < 0.2) this.sprintLatch = false;
@@ -397,57 +490,70 @@ export class Player {
     this.sprinting = wantSprint && this.sprintOff <= 0 && !this.reloading && !this.sliding && this.alive;
 
     if (I.crouchP && this.alive) {
-      if (this.grounded && speedH > 5.5 && !this.sliding && (this.sprinting || this.moveSpeed > 6)) {
-        this.sliding = true; this.slideT = 0;
-        const boost = Math.max(speedH, 9.5), k = boost / (speedH || 1);
-        this.vel.x *= k; this.vel.z *= k; sfx.slide(); pad.rumble(0.2, 0.3, 250);
-      } else if (this.sliding && this.slideT > 0.25) this.sliding = false;
+      if (this.grounded && speedH > 5.2 && !this.sliding && (this.sprinting || this.moveSpeed > 5.8)) {
+        this.sliding = true; this.slideT = 0; this._slideFxT = 0;
+        this.slideDirSign = I.mx < -0.15 ? 1 : (I.mx > 0.15 ? -1 : -1);
+        const boost = Math.max(speedH * 1.12, 10.2), k = boost / (speedH || 1);
+        this.vel.x *= k; this.vel.z *= k;
+        sfx.slide(); pad.rumble(0.24, 0.35, 220, 2);
+      } else if (this.sliding && this.slideT > 0.22) this.sliding = false;
       else if (!this.sliding && settings.crouchMode !== 'hold') this.crouchLatch = !this.crouchLatch;
     }
     if (!I.crouchH) this._crouchReleaseWait = false;
     this.crouching = (settings.crouchMode === 'hold' ? (I.crouchH && !this._crouchReleaseWait) : this.crouchLatch) && !this.sliding;
+    if (this.crouching !== wasCrouching && this.grounded && !this.sliding) sfx.crouch(this.crouching);
 
     if (this.sliding) {
       this.slideT += dt;
+      this._slideFxT -= dt;
       const sp = Math.hypot(this.vel.x, this.vel.z);
       if (sp > 0.1) {
         let dx = this.vel.x / sp, dz = this.vel.z / sp;
         const h0 = world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5), h1 = world.groundAt(this.pos.x + dx * 0.8, this.pos.z + dz * 0.8, this.pos.y + 0.5);
         const slope = (h0 - h1) / 0.8;
-        const ns = clamp(sp + (slope > 0.05 ? slope * 38 * dt : -3.2 * dt), 0, 22);
-        dx += rx * I.mx * dt * 1.6; dz += rz * I.mx * dt * 1.6;
+        const ns = clamp(sp + (slope > 0.05 ? slope * 38 * dt : -3.1 * dt), 0, 22);
+        dx += rx * I.mx * dt * 1.75; dz += rz * I.mx * dt * 1.75;
         const l = Math.hypot(dx, dz) || 1;
         this.vel.x = dx / l * ns; this.vel.z = dz / l * ns;
+      }
+      if (this.grounded && this._slideFxT <= 0 && sp > 4.5) {
+        this._slideFxT = 0.07;
+        this.fx.burst(new THREE.Vector3(this.pos.x, this.pos.y + 0.08, this.pos.z), 0xd8cfc2, 2, 1.8, 0.8, 0.25);
       }
       if (Math.hypot(this.vel.x, this.vel.z) < 3.2) this.sliding = false;
     }
 
-    let maxSpeed = this.sprinting ? 7.6 : (this.crouching ? 3.0 : 5.4);
+    let maxSpeed = this.sprinting ? 7.6 : (this.crouching ? 3.1 : 5.4);
     if (this.ads > 0.3) maxSpeed *= 0.72;
     if (!this.sliding) {
       const tx = wx * maxSpeed * wishMag, tz = wz * maxSpeed * wishMag;
       let dvx = tx - this.vel.x, dvz = tz - this.vel.z;
       const dl = Math.hypot(dvx, dvz);
-      const acc = this.grounded ? 42 : 9;
-      if (dl > 0) { const s = Math.min(dl, acc * dt) / dl; dvx *= s; dvz *= s; }
-      if (this.grounded) { this.vel.x += dvx; this.vel.z += dvz; }
-      else {
+      if (this.grounded) {
+        const acc = 45;
+        if (dl > 0) { const s = Math.min(dl, acc * dt) / dl; dvx *= s; dvz *= s; }
+        this.vel.x += dvx; this.vel.z += dvz;
+      } else if (wishMag > 0.05) {
+        // 竞技向空中转向（Air Strafe）：空中丝滑弧线变向且保持高速不掉速
         const cur = Math.hypot(this.vel.x, this.vel.z);
-        this.vel.x += dvx * 0.5; this.vel.z += dvz * 0.5;
+        const airAcc = 16.5;
+        if (dl > 0) { const s = Math.min(dl, airAcc * dt) / dl; dvx *= s; dvz *= s; }
+        this.vel.x += dvx; this.vel.z += dvz;
         const nw = Math.hypot(this.vel.x, this.vel.z), cap = Math.max(cur, maxSpeed);
         if (nw > cap) { this.vel.x *= cap / nw; this.vel.z *= cap / nw; }
       }
     }
 
-    if (I.jump && this.grounded && this.alive) {
+    if (this.jumpBuf > 0 && this.coyoteT > 0 && this.alive) {
       if (this.crouching && !this.sliding) {
         // 下蹲状态下按跳：先起身站立，不直接起跳（保留滑铲跳身法）
         this.crouchLatch = false;
         this.crouching = false;
+        this.jumpBuf = 0;
         if (settings.crouchMode === 'hold') this._crouchReleaseWait = true;
       } else {
-        this.vel.y = 7.4; this.grounded = false;
-        if (this.sliding) { this.sliding = false; this.vel.x *= 1.1; this.vel.z *= 1.1; }
+        this.vel.y = 7.45; this.grounded = false; this.coyoteT = 0; this.jumpBuf = 0;
+        if (this.sliding) { this.sliding = false; this.vel.x *= 1.14; this.vel.z *= 1.14; }
         sfx.jump();
       }
     }
@@ -473,7 +579,12 @@ export class Player {
     const gh = world.groundAt(this.pos.x, this.pos.z, oldY);
     if (this.vel.y <= 0 && this.pos.y <= gh + (wasGrounded ? 0.55 : 0)) {
       this.pos.y = gh; this.vel.y = 0; this.grounded = true;
-      if (!wasGrounded) { sfx.land(); pad.rumble(0.35, 0.1, 90); }
+      if (!wasGrounded && preLandVy < -2.2) {
+        const impact = clamp(Math.abs(preLandVy) / 11, 0.4, 1.35);
+        this.landDip = Math.min(0.18, impact * 0.13);
+        sfx.land(impact);
+        pad.rumble(0.32 * impact, 0.12 * impact, 85, 2);
+      }
     } else this.grounded = false;
 
     // 360° 全向弹射跳板
@@ -494,8 +605,8 @@ export class Player {
             hSpd = 4.0; vy = p.up + 1.5;
           }
           this.vel.set(lx * hSpd, vy, lz * hSpd);
-          this.grounded = false; this.sliding = false;
-          sfx.pad(); pad.rumble(0.8, 0.5, 200);
+          this.grounded = false; this.sliding = false; this.coyoteT = 0;
+          sfx.pad(); pad.rumble(0.8, 0.5, 190, 3);
           break;
         }
       }
@@ -503,7 +614,7 @@ export class Player {
     if (this.pos.y < -20) { this.pos.set(0, 0, 0); this.vel.set(0, 0, 0); }
 
     const tEye = (this.sliding || this.crouching) ? 1.05 : 1.65;
-    this.eye += (tEye - this.eye) * Math.min(1, dt * 14);
+    this.eye += (tEye - this.eye) * Math.min(1, dt * 18);
     this.moveSpeed = Math.hypot(this.vel.x, this.vel.z);
   }
 
@@ -530,7 +641,7 @@ export class Player {
       }
     }
     const trig = I.fire && this.alive;
-    if (trig && !this.trigPrev) this.semiBuf = 0.15;
+    if (trig && !this.trigPrev) this.semiBuf = 0.16;
     this.semiBuf = Math.max(0, this.semiBuf - dt);
     this.trigPrev = trig;
     const canFireNow = !this.reloading && this.swapT <= 0 && this.alive;
@@ -575,6 +686,12 @@ export class Player {
     if (d.id === 'g9') spread *= (1 - 0.92 * this.choke);
     let anyHit = false;
     const muzzle = origin.clone().addScaledVector(fwd, 0.7).addScaledVector(rightV, 0.15 * (1 - this.ads)).addScaledVector(upV, -0.12 * (1 - this.ads));
+    // 右侧抛弹壳（黄铜壳 / 霰弹红壳）
+    if (this.fx.shell) {
+      const ejectPos = origin.clone().addScaledVector(fwd, 0.36).addScaledVector(rightV, 0.18 * (1 - this.ads * 0.45)).addScaledVector(upV, -0.10 * (1 - this.ads * 0.4));
+      this.fx.shell(ejectPos, rightV, upV, fwd, d.kind);
+    }
+    const tracerCol = (d.id === 'g9' && this.choke >= 0.95) ? 0xffe46b : 0xffe0a0;
     for (let i = 0; i < d.pellets; i++) {
       let sx = 0, sy = 0;
       if (d.pellets > 1) {
@@ -613,19 +730,34 @@ export class Player {
       } else if (endDist < d.range) {
         this.fx.burst(origin.clone().addScaledVector(dir, endDist), 0xcfc6b0, 3, 2, 0.8, 0.3);
       }
-      if (i < 3) this.fx.tracer(muzzle, origin.clone().addScaledVector(dir, Math.min(endDist, 120)));
+      if (i < 4) this.fx.tracer(muzzle, origin.clone().addScaledVector(dir, Math.min(endDist, 120)), tracerCol);
     }
+
+    // 双层后坐力（实际弹道爬升 + 视觉弹簧上跳 + 镜头微震 + FOV 脉冲）
     const rec = d.recoil[this.shotIdx % d.recoil.length]; this.shotIdx++;
     const muzRec = MUZZLE_RECOIL[this.attach.muzzle];
     let ry = rec[0] * muzRec, rp = rec[1] * muzRec;
     if (this.ads > 0.5) { ry *= 0.85; rp *= 0.85; }
     const turn = this._yawRateDeg || 0;
     if (turn > 35) ry *= 1 - 0.75 * clamp((turn - 35) / 45, 0, 1); // 后坐力平滑
-    this.pendYaw -= ry * D2R; this.pendPitch += rp * D2R;
+    const dyRad = -ry * D2R, dpRad = rp * D2R;
+    this.pendYaw += dyRad; this.pendPitch += dpRad;
+    const recRatio = d.recoilRecover ?? 0.55;
+    this.recoilPitchAcc = clamp(this.recoilPitchAcc + dpRad * recRatio, 0, 14 * D2R);
+    this.recoilYawAcc = clamp(this.recoilYawAcc + dyRad * 0.45, -6 * D2R, 6 * D2R);
+    this.visKickPitch = clamp(this.visKickPitch + (d.camKick || 0.35) * muzRec * D2R, 0, 3.2 * D2R);
+    this.visKickYaw = clamp(this.visKickYaw + (Math.random() - 0.5) * 0.22 * D2R, -1.2 * D2R, 1.2 * D2R);
+    this.fovPunch = Math.min(0.032, this.fovPunch + (d.fovPunch || 0.006));
+    this.addShake((d.camShake || 0.004) * (1 - this.ads * 0.3), d.auto ? 0.065 : 0.12);
+    if (!d.auto) this.rollKick += (Math.random() < 0.5 ? -1 : 1) * 0.012;
+
     this.gun.fire();
-    sfx.shoot(d.kind);
-    const heavy = d.kind === 'shotgun' ? 1 : d.kind === 'pistol' ? 0.75 : d.kind === 'smg' ? 0.3 : 0.45;
-    pad.rumble(heavy, d.kind === 'smg' ? 0.5 : 0.3, d.kind === 'shotgun' ? 160 : 70);
+    const rem = this.ammo[this.weapon];
+    const lowThresh = Math.min(5, Math.max(2, Math.ceil(this.getMag() * 0.22)));
+    const lowRatio = rem <= lowThresh ? clamp((lowThresh - rem + 1) / (lowThresh + 1), 0, 1) : 0;
+    sfx.shoot(d.kind, d.id, lowRatio);
+    const rb = d.rumble || [0.3, 0.35, 30, 1];
+    pad.rumble(rb[0], rb[1], rb[2], rb[3]);
     if (this.ev.onShoot) this.ev.onShoot(d);
     if (anyHit) this.stats.hits++;
     if (this.ammo[this.weapon] <= 0) this.startReload();
@@ -637,19 +769,35 @@ export class Player {
     if (!res) return null;
     this.stats.damage += res.dealt;
     if (head) this.stats.heads++;
-    sfx.hit(head);
-    if (res.shieldBroken) { sfx.shieldBreak(); pad.rumble(1, 0.8, 140); this.fx.burst(point, 0xffffff, 14, 5, 1.4, 0.7); this.fx.burst(point, 0x9fd0ff, 10, 4, 1.2, 0.7); }
-    else this.fx.burst(point, head ? 0xffe14a : 0xffffff, 4, 3, 0.8, 0.3);
+    sfx.hit(head, res.wasShielded);
+    if (head && !res.shieldBroken && !res.killed) {
+      pad.rumble(0.22, 0.72, 42, 2);
+    }
+    if (res.shieldBroken) {
+      sfx.shieldBreak();
+      this.hitstopT = Math.max(this.hitstopT, 0.022);
+      this.addShake(0.014, 0.10);
+      pad.rumble(0.95, 0.85, 130, 3);
+      this.fx.burst(point, 0xffffff, 16, 5.5, 1.4, 0.7);
+      this.fx.burst(point, 0x7dd3fc, 12, 4.5, 1.25, 0.7);
+    } else if (head) {
+      this.fx.burst(point, 0xffe14a, 7, 4.2, 1.0, 0.36);
+      this.fx.burst(point, 0xffffff, 3, 3.0, 0.75, 0.25);
+    } else {
+      this.fx.burst(point, res.wasShielded ? 0x9fd0ff : 0xffffff, 4, 3.2, 0.8, 0.28);
+    }
     if (res.killed) {
       this.stats.kills++;
       const now = performance.now() / 1000;
       this.streak = (now - this.lastKillT < 4.5) ? this.streak + 1 : 1;
       this.lastKillT = now;
       sfx.kill(this.streak);
-      pad.rumble(0.75, 0.75, 140);
+      this.hitstopT = Math.max(this.hitstopT, 0.032);
+      this.addShake(0.016, 0.12);
+      pad.rumble(0.85, 0.90, 145, 4);
       if (e.armor >= 3 && !e.multi && !isMelee) this.stats.oneClips++;
     }
-    if (this.ev.onHit) this.ev.onHit({ enemy: e, dealt: res.dealt, head, broke: res.shieldBroken, killed: res.killed, point, armor: e.armor, isMelee, streak: this.streak, pose: e.pose });
+    if (this.ev.onHit) this.ev.onHit({ enemy: e, dealt: res.dealt, head, broke: res.shieldBroken, killed: res.killed, wasShielded: res.wasShielded, point, armor: e.armor, isMelee, streak: this.streak, pose: e.pose });
     return res;
   }
 }

@@ -1,4 +1,4 @@
-﻿// 主程序：渲染循环、状态机、模式与菜单
+// 主程序：渲染循环、状态机、模式与菜单
 import * as THREE from 'three';
 import {
   settings, loadSettings, saveSettings, applyFeelPreset, syncAlcFromStandard,
@@ -154,7 +154,7 @@ player.ev.onHit = (info) => {
     else if (G.mode === 'duel') toast('击倒 +50甲 +25血');
   }
 };
-player.ev.onShoot = () => {};
+player.ev.onShoot = (d) => { xhair.onShoot(d); };
 player.ev.onHurt = (dmg, from) => { xhair.onHurt(from); const el = $('fx-hurt'); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 60); };
 player.ev.onMelee = (info) => { xhair.onMelee(info); if (info && info.hit && info.kind === 'kick') toast('飞踢命中'); };
 player.ev.onPickup = (pick) => { toast(`已装备：${pick.label}`, 1200); };
@@ -621,7 +621,20 @@ function frame(dtRaw, skipRender = false) {
   const showGun = (G.state === 'play' || G.state === 'pause') && player.alive;
   gun.setVisible(showGun);
   if (showGun && G.state === 'play') {
-    gun.update(dt, { ads: player.ads, sprint: player.sprinting, speed: player.moveSpeed, grounded: player.grounded, reloadP: player.reloading ? player.reloadT / player.reloadTotal : -1, lookX: pad.rx * 60 + (kb.mdx), lookY: pad.ry * 60 + kb.mdy, choke: player.choke });
+    gun.update(dt, {
+      ads: player.ads,
+      sprint: player.sprinting,
+      slide: player.sliding,
+      strafe: player.strafeNorm,
+      landDip: player.landDip,
+      speed: player.moveSpeed,
+      grounded: player.grounded,
+      reloadP: player.reloading ? player.reloadT / player.reloadTotal : -1,
+      reloadTactical: player.tacticalReload,
+      lookX: pad.rx * 60 + (kb.mdx),
+      lookY: pad.ry * 60 + kb.mdy,
+      choke: player.choke,
+    });
   }
 
   if (skipRender) { kb.pressed.clear(); kb.mdx = 0; kb.mdy = 0; kb.wheel = 0; return; }
