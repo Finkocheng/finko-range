@@ -176,16 +176,20 @@ export function createWorld(scene) {
   ground.receiveShadow = true;
   scene.add(ground);
 
+  // 训练靶场专属场景容器（进入个人竞技大地图时隐藏，互不干扰）
+  const rangeGroup = new THREE.Group();
+  scene.add(rangeGroup);
+
   // 战术距离喷漆线与射道中线（低调写实工业黄白漆）
   const lineMat = new THREE.MeshBasicMaterial({ color: 0xc97b24, transparent: true, opacity: 0.72 });
   [15, 30, 50, 75].forEach(d => {
     const l = new THREE.Mesh(new THREE.PlaneGeometry(82, 0.22), lineMat);
-    l.rotation.x = -Math.PI / 2; l.position.set(0, 0.018, -d); scene.add(l);
+    l.rotation.x = -Math.PI / 2; l.position.set(0, 0.018, -d); rangeGroup.add(l);
     const s = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 2.4), new THREE.MeshBasicMaterial({ map: labelSprite(d + 'M', '#d88b2e'), transparent: true }));
-    s.rotation.x = -Math.PI / 2; s.position.set(-4.2, 0.025, -d + 1.6); scene.add(s);
+    s.rotation.x = -Math.PI / 2; s.position.set(-4.2, 0.025, -d + 1.6); rangeGroup.add(s);
   });
   const lane = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 110), new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.28 }));
-  lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.016, -50); scene.add(lane);
+  lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.016, -50); rangeGroup.add(lane);
 
   // PBR 材质库：预制防弹混凝土 / 军用瓦楞防弹钢板 / 重型工业钢梁 / 警示斜纹
   const concCoverTex = canvasTex(256, 256, (c, w, h) => {
@@ -275,7 +279,7 @@ export function createWorld(scene) {
       m = createCoverGroup(w, h, d, mat, mat === darkMat);
     }
     m.position.set(cx, y0 + h / 2, cz);
-    scene.add(m);
+    rangeGroup.add(m);
     W.boxes.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: y0, maxY: y0 + h, mesh: m });
     return m;
   }
@@ -297,14 +301,14 @@ export function createWorld(scene) {
   addBox(-22, -2, 12, 16, 3.2, platMat, 0, true);
   // 高台外缘工字钢包边 + 写实工业钢管护栏（无碰撞）
   const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(12.16, 0.24, 16.16), frameSteelMat);
-  deckTrim.position.set(-22, 3.12, -2); deckTrim.castShadow = true; deckTrim.receiveShadow = true; scene.add(deckTrim);
+  deckTrim.position.set(-22, 3.12, -2); deckTrim.castShadow = true; deckTrim.receiveShadow = true; rangeGroup.add(deckTrim);
   const railTop = new THREE.Mesh(new THREE.BoxGeometry(12, 0.06, 0.06), frameSteelMat);
-  railTop.position.set(-22, 4.2, -9.9); railTop.castShadow = true; scene.add(railTop);
+  railTop.position.set(-22, 4.2, -9.9); railTop.castShadow = true; rangeGroup.add(railTop);
   const railMid = new THREE.Mesh(new THREE.BoxGeometry(12, 0.04, 0.04), frameSteelMat);
-  railMid.position.set(-22, 3.72, -9.9); scene.add(railMid);
+  railMid.position.set(-22, 3.72, -9.9); rangeGroup.add(railMid);
   for (let i = 0; i <= 6; i++) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.05, 0.07), frameSteelMat);
-    post.position.set(-28 + i * 2, 3.72, -9.9); post.castShadow = true; scene.add(post);
+    post.position.set(-28 + i * 2, 3.72, -9.9); post.castShadow = true; rangeGroup.add(post);
   }
 
   // 斜坡：沿 z 从 6（高 3.2）降到 22（高 0）
@@ -315,9 +319,9 @@ export function createWorld(scene) {
   rm.position.set(-22, (ramp.h0 + ramp.h1) / 2 - 0.15, (ramp.z0 + ramp.z1) / 2);
   rm.rotation.x = Math.atan2(ramp.h0 - ramp.h1, ramp.z1 - ramp.z0);
   rm.castShadow = true; rm.receiveShadow = true;
-  scene.add(rm);
+  rangeGroup.add(rm);
   const rampStripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, rl), new THREE.MeshBasicMaterial({ color: 0xc97b24 }));
-  rampStripe.position.copy(rm.position); rampStripe.position.y += 0.17; rampStripe.rotation.copy(rm.rotation); scene.add(rampStripe);
+  rampStripe.position.copy(rm.position); rampStripe.position.y += 0.17; rampStripe.rotation.copy(rm.rotation); rangeGroup.add(rampStripe);
 
   const baseBoxCount = W.boxes.length;
   // 对枪训练专用多掩体群（17 座，默认隐藏）
@@ -334,7 +338,7 @@ export function createWorld(scene) {
   ];
   const duelBoxes = duelSpecs.map(([cx, cz, w, d, h, mt]) => {
     const m = createCoverGroup(w, h, d, mt, mt === darkMat);
-    m.position.set(cx, h / 2, cz); m.visible = false; scene.add(m);
+    m.position.set(cx, h / 2, cz); m.visible = false; rangeGroup.add(m);
     return { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: 0, maxY: h, mesh: m };
   });
   const stageCoverIndices = new Set([0, 1, 4, 6, 7, 10, 11, 12]);
@@ -523,25 +527,25 @@ export function createWorld(scene) {
   };
 
   // 动力跳板（360° 全向弹射，升级金属底座包边）
-  function addPad(x, z, up, boost) {
+  function addPad(x, z, up, boost, parent = rangeGroup, list = W.pads) {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.58, 1.72, 0.14, 24), frameSteelMat);
-    base.position.set(x, 0.07, z); base.receiveShadow = true; scene.add(base);
+    base.position.set(x, 0.07, z); base.receiveShadow = true; parent.add(base);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.38, 0.16, 24), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0.5 }));
-    m.position.set(x, 0.11, z); scene.add(m);
+    m.position.set(x, 0.11, z); parent.add(m);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 8, 28), new THREE.MeshBasicMaterial({ color: 0xff8a3d }));
-    ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.22, z); scene.add(ring);
+    ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.22, z); parent.add(ring);
     const cross1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.02, 0.16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    cross1.position.set(x, 0.20, z); scene.add(cross1);
+    cross1.position.set(x, 0.20, z); parent.add(cross1);
     const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 1.3), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    cross2.position.set(x, 0.20, z); scene.add(cross2);
-    W.pads.push({ x, z, r: 1.4, up, boost, ring, cd: 0 });
+    cross2.position.set(x, 0.20, z); parent.add(cross2);
+    list.push({ x, z, r: 1.4, up, boost, ring, cd: 0 });
   }
   addPad(12, -4, 14.2, 13.5);
   addPad(-8, -22, 13.5, 14.5);
 
   // 钢制翻牌靶（远处）
   [[-12, -70], [-4, -72], [4, -72], [12, -70], [-20, -62], [20, -62]].forEach(([x, z]) => {
-    const pivot = new THREE.Group(); pivot.position.set(x, 0, z); scene.add(pivot);
+    const pivot = new THREE.Group(); pivot.position.set(x, 0, z); rangeGroup.add(pivot);
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), frameSteelMat); post.position.y = 0.5; post.castShadow = true; pivot.add(post);
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 20), new THREE.MeshStandardMaterial({ color: 0xd95f18, metalness: 0.62, roughness: 0.38 }));
     plate.rotation.x = Math.PI / 2; plate.position.set(0, 1.5, 0); plate.castShadow = true; pivot.add(plate);
@@ -565,27 +569,24 @@ export function createWorld(scene) {
   const wallBump = canvasTex(512, 256, (c, w, h) => drawConcrete(c, w, h, '#808080', 92, true), [16, 1], false);
   const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, bumpMap: wallBump, bumpScale: 0.04, roughness: 0.88, metalness: 0.06 });
 
-  function blastWall(x, z, w, d) {
-    const H = 4.4;
+  function blastWall(x, z, w, d, parent = rangeGroup) {
+    const H = 4.6;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), wallMat);
-    m.position.set(x, H / 2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m);
-    // 顶部混凝土压顶
+    m.position.set(x, H / 2, z); m.castShadow = true; m.receiveShadow = true; parent.add(m);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.24, d + 0.25), capConcMat);
-    cap.position.set(x, H + 0.12, z); cap.castShadow = true; scene.add(cap);
-    // 工字钢扶壁加强立柱（每 10 米一根）
+    cap.position.set(x, H + 0.12, z); cap.castShadow = true; parent.add(cap);
     const isX = w > d;
     const len = Math.max(w, d);
-    const n = Math.max(4, Math.floor(len / 10));
+    const n = Math.max(4, Math.floor(len / 12));
     for (let i = 0; i <= n; i++) {
       const px = isX ? x - w / 2 + (w / n) * i : x;
       const pz = isX ? z : z - d / 2 + (d / n) * i;
       const post = new THREE.Mesh(new THREE.BoxGeometry(isX ? 0.55 : w + 0.55, H + 0.75, isX ? d + 0.55 : 0.55), frameSteelMat);
       post.position.set(px, (H + 0.75) / 2, pz); post.castShadow = true; post.receiveShadow = true;
-      scene.add(post);
-      // 柱底混凝土斜撑墩
+      parent.add(post);
       const foot = new THREE.Mesh(new THREE.BoxGeometry(isX ? 0.75 : w + 1.0, 1.1, isX ? d + 1.0 : 0.75), capConcMat);
       foot.position.set(px, 0.55, pz); foot.receiveShadow = true;
-      scene.add(foot);
+      parent.add(foot);
     }
   }
   blastWall(-46, -40, 1.6, 150);
@@ -598,32 +599,32 @@ export function createWorld(scene) {
   [-30, -62].forEach((gz, gi) => {
     for (const sx of [-1, 1]) {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.85, 9.6, 0.85), frameSteelMat);
-      col.position.set(sx * 40, 4.8, gz); col.castShadow = true; scene.add(col);
+      col.position.set(sx * 40, 4.8, gz); col.castShadow = true; rangeGroup.add(col);
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 1.5), capConcMat);
-      base.position.set(sx * 40, 0.45, gz); scene.add(base);
+      base.position.set(sx * 40, 0.45, gz); rangeGroup.add(base);
     }
     // 上下双弦桁架横梁
     const topB = new THREE.Mesh(new THREE.BoxGeometry(81.5, 0.45, 0.75), frameSteelMat);
-    topB.position.set(0, 9.5, gz); topB.castShadow = true; scene.add(topB);
+    topB.position.set(0, 9.5, gz); topB.castShadow = true; rangeGroup.add(topB);
     const botB = new THREE.Mesh(new THREE.BoxGeometry(81.5, 0.45, 0.75), frameSteelMat);
-    botB.position.set(0, 8.35, gz); botB.castShadow = true; scene.add(botB);
+    botB.position.set(0, 8.35, gz); botB.castShadow = true; rangeGroup.add(botB);
     // 桁架竖腹杆
     for (let bx = -36; bx <= 36; bx += 6) {
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 0.45), frameSteelMat);
-      strut.position.set(bx, 8.92, gz); scene.add(strut);
+      strut.position.set(bx, 8.92, gz); rangeGroup.add(strut);
     }
     // 工业照明泛光灯
     for (const lx of [-24, -10, 10, 24]) {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.35, 0.6), frameSteelMat);
-      lamp.position.set(lx, 8.05, gz + 0.25); scene.add(lamp);
+      lamp.position.set(lx, 8.05, gz + 0.25); rangeGroup.add(lamp);
       const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.26), floodLensMat);
-      lens.position.set(lx, 7.87, gz + 0.28); lens.rotation.x = Math.PI / 2; scene.add(lens);
+      lens.position.set(lx, 7.87, gz + 0.28); lens.rotation.x = Math.PI / 2; rangeGroup.add(lens);
     }
     // 金属标牌
     const board = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.1, 0.16), frameSteelMat);
-    board.position.set(0, 7.5, gz + 0.42); scene.add(board);
+    board.position.set(0, 7.5, gz + 0.42); rangeGroup.add(board);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 1.8), new THREE.MeshBasicMaterial({ map: labelSprite(gi === 0 ? '30M' : '62M', '#e29634'), transparent: true, side: THREE.DoubleSide }));
-    sign.position.set(0, 7.5, gz + 0.52); scene.add(sign);
+    sign.position.set(0, 7.5, gz + 0.52); rangeGroup.add(sign);
   });
 
   // 远景写实深灰玄武岩山体与嶙峋山脊（彻底替换卡通堆叠橙色方块）
@@ -644,7 +645,7 @@ export function createWorld(scene) {
     const m = new THREE.Mesh(geo, rockMats[seed % rockMats.length]);
     m.position.set(x, -1.5, z);
     m.rotation.y = seed * 0.9;
-    scene.add(m);
+    rangeGroup.add(m);
   }
   for (let i = 0; i < 8; i++) {
     addCrag(-76 - (i % 2) * 14, 24 - i * 24, 24 + (i % 3) * 6, 26 + (i % 3) * 10, 22 + (i % 2) * 8, i * 3 + 1);
@@ -670,7 +671,12 @@ export function createWorld(scene) {
   // —— 查询 ——
   W.rampHeight = (x, z) => {
     for (const r of W.ramps) {
-      if (x >= r.minX && x <= r.maxX && z >= r.z0 && z <= r.z1) {
+      if (r.axis === 'x') {
+        if (z >= r.minZ && z <= r.maxZ && x >= r.x0 && x <= r.x1) {
+          const t = (x - r.x0) / (r.x1 - r.x0);
+          return r.h0 + (r.h1 - r.h0) * t;
+        }
+      } else if (x >= r.minX && x <= r.maxX && z >= r.z0 && z <= r.z1) {
         const t = (z - r.z0) / (r.z1 - r.z0);
         return r.h0 + (r.h1 - r.h0) * t;
       }
@@ -715,6 +721,146 @@ export function createWorld(scene) {
     W.activeBounds = on ? { minX: -21, maxX: 21, minZ: -48, maxZ: 6 } : null;
     arenaGroup.visible = !!on;
   };
+
+  // ———— 个人竞技专属 116m × 116m 战术相遇战大地图（与训练靶场完全独立隔离） ————
+  const rangeBoxes = W.boxes;
+  const rangeRamps = W.ramps;
+  const rangePads = W.pads;
+  const rangeFlips = W.flips;
+  const dmGroup = new THREE.Group();
+  dmGroup.visible = false;
+  scene.add(dmGroup);
+  const dmBoxes = [], dmRamps = [], dmPads = [];
+
+  function addDmBox(cx, cz, w, d, h, isSteel = false, y0 = 0, raw = false) {
+    const mat = isSteel ? darkMat : crateMat;
+    let m;
+    if (raw) {
+      m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.castShadow = true; m.receiveShadow = true;
+    } else {
+      m = createCoverGroup(w, h, d, mat, isSteel);
+    }
+    m.position.set(cx, y0 + h / 2, cz);
+    dmGroup.add(m);
+    dmBoxes.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: y0, maxY: y0 + h, mesh: m });
+    return m;
+  }
+
+  function addDmRampZ(cx, z0, z1, width, h0, h1) {
+    const len = z1 - z0, dh = h1 - h0, slopeLen = Math.hypot(len, dh), ang = Math.atan2(dh, len);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.28, slopeLen), capConcMat);
+    m.position.set(cx, (h0 + h1) / 2 - 0.14, (z0 + z1) / 2);
+    m.rotation.x = ang;
+    m.castShadow = true; m.receiveShadow = true;
+    dmGroup.add(m);
+    dmRamps.push({ axis: 'z', minX: cx - width / 2, maxX: cx + width / 2, z0, z1, h0, h1 });
+  }
+
+  function addDmRampX(cz, x0, x1, width, h0, h1) {
+    const len = x1 - x0, dh = h1 - h0, slopeLen = Math.hypot(len, dh), ang = Math.atan2(dh, len);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.28, width), capConcMat);
+    m.position.set((x0 + x1) / 2, (h0 + h1) / 2 - 0.14, cz);
+    m.rotation.z = ang;
+    m.castShadow = true; m.receiveShadow = true;
+    dmGroup.add(m);
+    dmRamps.push({ axis: 'x', minZ: cz - width / 2, maxZ: cz + width / 2, x0, x1, h0, h1 });
+  }
+
+  // 外围 116m × 116m 防爆混凝土高墙
+  blastWall(-58, 0, 1.8, 118, dmGroup);
+  blastWall(58, 0, 1.8, 118, dmGroup);
+  blastWall(0, -58, 118, 1.8, dmGroup);
+  blastWall(0, 58, 118, 1.8, dmGroup);
+
+  // 中央战术高台（12m × 12m，高 2.2m，四向缓坡可冲锋抢高点）
+  addDmBox(0, 0, 12, 12, 2.2, false, 0, true);
+  addDmRampZ(0, 6, 13, 4.4, 2.2, 0);
+  addDmRampZ(0, -13, -6, 4.4, 0, 2.2);
+  addDmRampX(0, 6, 13, 4.4, 2.2, 0);
+  addDmRampX(0, -13, -6, 4.4, 0, 2.2);
+  // 高台四角低矮半身掩体
+  addDmBox(-4.6, -4.6, 2.6, 0.7, 1.15, true, 2.2);
+  addDmBox(4.6, 4.6, 2.6, 0.7, 1.15, true, 2.2);
+  addDmBox(-4.6, 4.6, 0.7, 2.6, 1.15, true, 2.2);
+  addDmBox(4.6, -4.6, 0.7, 2.6, 1.15, true, 2.2);
+
+  // 中环四向交火隔断墙（打断超远视距，制造 15~38m 爽快转角相遇战）
+  addDmBox(-22, 0, 1.6, 12, 3.4, false);
+  addDmBox(22, 0, 1.6, 12, 3.4, false);
+  addDmBox(0, -22, 12, 1.6, 3.4, false);
+  addDmBox(0, 22, 12, 1.6, 3.4, false);
+
+  // 四大象限战术建筑与集装箱街区（对称中有变化，每区都有高低掩体与绕后通道）
+  const quadSigns = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  quadSigns.forEach(([sx, sz], qi) => {
+    // 军用集装箱主掩体
+    addDmBox(sx * 24, sz * 24, 9.2, 3.4, 3.1, true);
+    addDmBox(sx * 24, sz * 24, 5.2, 3.2, 2.4, true, 3.1); // 叠放二层货箱
+    // L 型混凝土回廊墙
+    addDmBox(sx * 38, sz * 18, 1.6, 11, 3.6, false);
+    addDmBox(sx * 43, sz * 12.8, 10, 1.6, 3.6, false);
+    // 拐角钢制双盾与战术低矮防撞墩
+    addDmBox(sx * 16, sz * 38, 10.5, 1.6, 3.4, false);
+    addDmBox(sx * 32, sz * 39, 3.4, 8.6, 3.0, true);
+    addDmBox(sx * 44, sz * 36, 4.2, 4.2, 2.2, false);
+    addDmBox(sx * 14, sz * 15, 2.8, 1.1, 1.35, false); // 中场低矮对枪掩体
+    addDmBox(sx * 34, sz * 28, 3.2, 1.2, 1.45, false);
+    addDmBox(sx * 47, sz * 25, 2.6, 5.4, 2.6, true);
+    addDmBox(sx * 25, sz * 47, 5.6, 2.6, 2.6, true);
+    // 四象限侧翼动力跳板（快速拉高转点）
+    addPad(sx * 34, sz * 8, 13.8, 14.0, dmGroup, dmPads);
+    // 区域战术喷漆标识牌
+    const sectorNames = ['A区 · 货柜', 'B区 · 走廊', 'C区 · 仓库', 'D区 · 广场'];
+    const sBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.2, 1.4),
+      new THREE.MeshBasicMaterial({ map: labelSprite(sectorNames[qi], '#f0942d'), transparent: true, side: THREE.DoubleSide })
+    );
+    sBoard.position.set(sx * 24, 6.2, sz * 24);
+    sBoard.rotation.y = Math.atan2(-sx, -sz);
+    dmGroup.add(sBoard);
+  });
+
+  // 地面网格喷漆中线（增强大地图空间方向感）
+  for (const pos of [-30, 0, 30]) {
+    const lx = new THREE.Mesh(new THREE.PlaneGeometry(110, 0.16), lineMat);
+    lx.rotation.x = -Math.PI / 2; lx.position.set(0, 0.017, pos); dmGroup.add(lx);
+    const lz = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 110), lineMat);
+    lz.rotation.x = -Math.PI / 2; lz.position.set(pos, 0.017, 0); dmGroup.add(lz);
+  }
+
+  // 28 个覆盖全图的安全出生/复活点（避开所有障碍物盒体，供玩家与 14 名 AI 动态挑最远离人群的点位）
+  const rawDmSpawns = [
+    [-50, -50], [-28, -50], [0, -50], [28, -50], [50, -50],
+    [-50, -28], [-12, -45], [12, -45], [50, -28],
+    [-50, 0],   [-32, -8],  [32, -8],  [50, 0],
+    [-50, 28],  [-32, 8],   [32, 8],   [50, 28],
+    [-50, 50],  [-28, 50],  [0, 50],   [28, 50],  [50, 50],
+    [-12, 45],  [12, 45],   [-15, -28], [15, -28], [-15, 28], [15, 28],
+  ];
+  W.dmSpawns = rawDmSpawns.map(([x, z]) => ({ x, z }));
+  W.dmMode = false;
+
+  W.setDeathmatchArena = (on) => {
+    const active = !!on;
+    W.dmMode = active;
+    rangeGroup.visible = !active;
+    dmGroup.visible = active;
+    W.boxes = active ? dmBoxes : rangeBoxes;
+    W.ramps = active ? dmRamps : rangeRamps;
+    W.pads = active ? dmPads : rangePads;
+    W.flips = active ? [] : rangeFlips;
+    W.activeBounds = active ? { minX: -56, maxX: 56, minZ: -56, maxZ: 56 } : null;
+    if (active) {
+      sun.shadow.camera.left = -66; sun.shadow.camera.right = 66;
+      sun.shadow.camera.top = 66; sun.shadow.camera.bottom = -66;
+    } else {
+      sun.shadow.camera.left = -58; sun.shadow.camera.right = 58;
+      sun.shadow.camera.top = 75; sun.shadow.camera.bottom = -118;
+    }
+    sun.shadow.camera.updateProjectionMatrix();
+  };
+
 
   /** 水平碰撞，原地修正 pos(Vector3)，返回是否发生碰撞 */
   W.collide = (pos, radius, height) => {
