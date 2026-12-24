@@ -31,6 +31,7 @@ export class Player {
     this.visKickPitch = 0; this.visKickYaw = 0;
     this.fovPunch = 0; this.camRoll = 0; this.landDip = 0; this.strafeNorm = 0;
     this.hp = 100; this.shield = 100; this.shieldRegenCap = 100; this.alive = true; this.sinceHurt = 99;
+    this.spawnProtectT = 0; this.allowDeadSwap = false;
     this.grounded = true; this.coyoteT = 0; this.jumpBuf = 0;
     this.sliding = false; this.slideT = 0; this.slideDirSign = 1; this._slideFxT = 0;
     this.crouching = false; this.sprinting = false; this.sprintOff = 0;
@@ -51,9 +52,26 @@ export class Player {
     this.crouchLatch = false; this._crouchReleaseWait = false; this.sprintLatch = false; this._yawRateDeg = 0;
     if (this.gun) { this.gun.setWeapon(0); this.gun.meleeT = 0; }
   }
+
+  /** 个人竞技 3 秒复活：传送到安全点、满血满甲满弹匣并给予短暂出生保护，保留当前所选武器与统计 */
+  respawnAt(x, z, yaw = 0) {
+    this.pos.set(x, 0, z); this.vel.set(0, 0, 0);
+    this.yaw = yaw; this.pitch = 0; this.pendYaw = 0; this.pendPitch = 0;
+    this.recoilPitchAcc = 0; this.recoilYawAcc = 0;
+    this.visKickPitch = 0; this.visKickYaw = 0;
+    this.fovPunch = 0; this.camRoll = 0; this.landDip = 0;
+    this.hp = 100; this.shield = 100; this.alive = true; this.sinceHurt = 99;
+    this.spawnProtectT = 1.5;
+    this.sliding = false; this.slideT = 0; this.crouching = false; this.sprinting = false;
+    this.eye = 1.65;
+    this.ammo = WEAPONS.map((w, i) => this.getMag(i));
+    this.reloading = false; this.reloadT = 0; this.ads = 0; this.fireCd = 0; this.shotIdx = 0;
+    this.shakeT = 0; this.shakeMag = 0; this.streak = 0;
+    if (this.gun) { this.gun.setWeapon(this.weapon); this.gun.meleeT = 0; }
+  }
   newStats() {
     return {
-      shots: 0, hits: 0, damage: 0, kills: 0, oneClips: 0, heads: 0,
+      shots: 0, hits: 0, damage: 0, kills: 0, deaths: 0, oneClips: 0, heads: 0,
       padShots: 0, kbShots: 0, mouseAimPx: 0, kbMoveT: 0, padActiveT: 0, padName: '',
     };
   }
@@ -126,8 +144,8 @@ export class Player {
     }
   }
 
-  hurt(dmg, from) {
-    if (!this.alive) return;
+  hurt(dmg, from, attackerName = '') {
+    if (!this.alive || this.spawnProtectT > 0) return;
     this.sinceHurt = 0;
     let rest = dmg;
     if (this.shield > 0) { const a = Math.min(this.shield, rest); this.shield -= a; rest -= a; }
@@ -136,7 +154,7 @@ export class Player {
     this.addShake(0.022, 0.16);
     pad.rumble(0.65, 0.35, 125, 3);
     if (this.ev.onHurt) this.ev.onHurt(dmg, from);
-    if (this.hp <= 0) { this.hp = 0; this.alive = false; if (this.ev.onDeath) this.ev.onDeath(); }
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; if (this.ev.onDeath) this.ev.onDeath(attackerName); }
   }
 
   readIntent() {
@@ -214,7 +232,19 @@ export class Player {
     this.landDip *= Math.pow(0.00025, dt);
     this.hitstopT = Math.max(0, this.hitstopT - dt);
     this.swapT = Math.max(0, this.swapT - dt);
-    if (!this.alive) I = { mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, rOuterFactor: 0, fire: false, ads: false, jump: false, crouchP: false, crouchH: false, reload: false, swapLast: false, next: 0, melee: false, sprintBtn: false, scope: false, num: -1 };
+    if (this.spawnProtectT > 0) {
+      this.spawnProtectT = Math.max(0, this.spawnProtectT - dt);
+      if (this.alive && I.fire) this.spawnProtectT = 0;
+    }
+    if (!this.alive) {
+      const keepSwap = !!this.allowDeadSwap;
+      I = {
+        mx: 0, my: 0, rx: 0, ry: 0, lookMag: 0, rAtOuter: false, rOuterFactor: 0,
+        fire: false, ads: false, jump: false, crouchP: false, crouchH: false, reload: false,
+        swapLast: keepSwap ? I.swapLast : false, next: keepSwap ? I.next : 0, melee: false,
+        sprintBtn: false, scope: keepSwap ? I.scope : false, num: keepSwap ? I.num : -1,
+      };
+    }
 
     const cam0 = new THREE.Vector3(this.pos.x, this.pos.y + this.eye, this.pos.z);
     const fwd0 = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));

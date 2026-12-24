@@ -101,6 +101,12 @@ export const POSE_NAMES = {
   squat: '蹦跳奶娃',
 };
 
+// 个人竞技 14 名 AI 对手代号（与玩家合计 15 人同场混战）
+export const DM_BOT_NAMES = [
+  '铁腕奶娃', '疾影奶娃', '钢盔奶娃', '闪电奶娃', '夜枭奶娃', '重炮奶娃', '猎风奶娃',
+  '赤焰奶娃', '磐石奶娃', '苍狼奶娃', '幽影奶娃', '雷霆奶娃', '狂沙奶娃', '极光奶娃',
+];
+
 function raySphere(o, d, c, r, max) {
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
   const b = ox * d.x + oy * d.y + oz * d.z;
@@ -647,6 +653,7 @@ export class Enemies {
     this.expoElapsed = 0; this.expoGoldCd = 32; this.expoFever = false; this._expoSeq = 0;
     this.threatOn = false;
     this.onWave = null; this.onFever = null; this.onStageTimeout = null;
+    this.onDmKill = null; this.dmRoster = [];
     this._v = new THREE.Vector3();
     this._tmpPos = new THREE.Vector3();
     this.projGeo = new THREE.SphereGeometry(0.12, 8, 6);
@@ -685,6 +692,8 @@ export class Enemies {
       phase: Math.random() * 6, kbVx: 0, kbVz: 0, staggerT: 0, _popFx: false,
       duel: !!opts.duel, coverX: x, duelState: 'cover', duelT: opts.duelT ?? (0.4 + Math.random() * 0.8), peekDir: Math.random() < 0.5 ? -1 : 1, burstLeft: 0,
       noLosT: 0, losCd: 0.1 + Math.random() * 0.2, hasLos: true, pursuing: false, stuckT: 0, bypassDir: Math.random() < 0.5 ? -1 : 1,
+      dm: !!opts.dm, dmName: opts.dmName || '', dmRecord: opts.dmRecord || null,
+      dmTarget: null, dmScanCd: Math.random() * 0.25, dmWp: null, dmYaw: Math.random() * Math.PI * 2,
     };
     model.shieldRingMat.color.setHex(ARMOR[armor].color);
     model.g.position.set(x, e.y, z);
@@ -719,7 +728,75 @@ export class Enemies {
       this._spawnExpoTarget('normal', -28);
     } else if (mode === 'duel') {
       this._nextDuel();
+    } else if (mode === 'dm') {
+      this.dmRoster = [];
+      const spawns = this.world.dmSpawns || [];
+      // 14 名 AI 奶娃 + 1 名玩家 = 15 人大地图混战死斗
+      for (let i = 0; i < DM_BOT_NAMES.length; i++) {
+        const name = DM_BOT_NAMES[i];
+        const rec = { name, kills: 0, deaths: 0, isPlayer: false };
+        this.dmRoster.push(rec);
+        const sp = spawns[(i * 2) % spawns.length] || { x: (i - 7) * 6, z: -20 };
+        const armorTier = i % 3 === 0 ? 3 : 2;
+        const speed = 5.0 + (i % 4) * 0.45;
+        const e = this.spawn(sp.x, sp.z, armorTier, {
+          dm: true, dmName: name, dmRecord: rec, label: name,
+          shoot: true, respawnT: 3.0, speed,
+          pose: NAIWA_POSES[i % NAIWA_POSES.length],
+        });
+        e.dmWp = this._pickRandomDmWaypoint(e.x, e.z);
+      }
     }
+  }
+
+  _pickRandomDmWaypoint(curX, curZ) {
+    const pts = this.world.dmSpawns || [];
+    if (!pts.length) return { x: 0, z: 0 };
+    for (let tries = 0; tries < 8; tries++) {
+      const p = pts[(Math.random() * pts.length) | 0];
+      if (Math.hypot(p.x - curX, p.z - curZ) > 16) return { x: p.x, z: p.z };
+    }
+    const p = pts[(Math.random() * pts.length) | 0];
+    return { x: p.x, z: p.z };
+  }
+
+  /** 为玩家或 AI 挑选“周围最无人”的安全复活点（最大化到所有存活角色的最近距离） */
+  pickSafeDmSpawn(player, excludeBot = null, includePlayer = true) {
+    const pts = this.world.dmSpawns || [{ x: 0, z: 0 }];
+    const scored = [];
+    for (const p of pts) {
+      let minD = 9999;
+      if (includePlayer && player && player.alive) {
+        const dp = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+        if (dp < minD) minD = dp;
+      }
+      for (const e of this.list) {
+        if (!e.alive || e === excludeBot) continue;
+        const db = Math.hypot(p.x - e.x, p.z - e.z);
+        if (db < minD) minD = db;
+      }
+      scored.push({ x: p.x, z: p.z, minD });
+    }
+    scored.sort((a, b) => b.minD - a.minD);
+    const pool = scored.slice(0, Math.min(3, scored.length));
+    const pick = pool[(Math.random() * pool.length) | 0] || { x: 0, z: 0, minD: 99 };
+    // 复活朝向大致面向地图中心，避免面壁
+    const yaw = Math.atan2(pick.x, pick.z) + (Math.random() - 0.5) * 0.35;
+    return { x: pick.x, z: pick.z, yaw, minD: pick.minD };
+  }
+
+  pickSafeSpawnForPlayer(player) {
+    return this.pickSafeDmSpawn(player, null, false);
+  }
+
+  getDmLeaderboard(playerKills, playerDeaths) {
+    const all = [
+      { name: '你（玩家）', kills: playerKills, deaths: playerDeaths, isPlayer: true },
+      ...this.dmRoster,
+    ];
+    all.sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths) || (a.isPlayer ? -1 : 1));
+    const rank = all.findIndex(r => r.isPlayer) + 1;
+    return { board: all, rank, total: all.length };
   }
 
   startCampaign() {
@@ -909,6 +986,7 @@ export class Enemies {
       e._popFx = true;
       const col = e.gold ? 0xffd23a : e.boss ? 0xff3b30 : (ARMOR[e.armor].color || 0xf7d156);
       this.fx.elimBurst(new THREE.Vector3(e.x, e.y + 0.9 * (e.scale || 1), e.z), col);
+      if (e.dmRecord) e.dmRecord.deaths++;
       if (e.gold) sfx.goldKill();
     }
     e.hitFlashColor = shieldBroken ? 0xffffff : wasShielded ? (ARMOR[e.armor].color || 0x7dd3fc) : 0xff3830;
@@ -1008,7 +1086,120 @@ export class Enemies {
             }
           }
         }
-        if (e.role === 'rush' || e.pursuing) {
+        if (e.dm) {
+          // 个人竞技 15 人混战 AI：全图巡逻遭遇 + 锁定最近可见对手（玩家或其他奶娃）展开交火
+          e.dmScanCd -= dt;
+          if (e.dmScanCd <= 0) {
+            e.dmScanCd = 0.24 + Math.random() * 0.12;
+            const sc = e.scale || 1;
+            const eyeFrom = new THREE.Vector3(e.x, e.y + 1.3 * sc, e.z);
+            let bestTarget = null, bestScore = 9999;
+
+            const evalCand = (isPlayer, obj, tx, ty, tz) => {
+              const dx = tx - e.x, dz = tz - e.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist < 0.8 || dist > 54) return;
+              const aim = new THREE.Vector3(tx, ty, tz).sub(eyeFrom);
+              const d3 = aim.length();
+              const los = d3 <= 1.2 || this.world.raycast(eyeFrom, aim.divideScalar(d3), d3) >= d3 - 0.65;
+              if (!los && dist > 18) return;
+              // 视野内优先，距离越近越优先
+              const score = dist + (los ? 0 : 28);
+              if (score < bestScore) {
+                bestScore = score;
+                bestTarget = { isPlayer, obj, los, dist };
+              }
+            };
+
+            if (player.alive && !(player.spawnProtectT > 0)) {
+              evalCand(true, player, pp.x, pp.y + player.eye * 0.72, pp.z);
+            }
+            for (const other of this.list) {
+              if (other === e || !other.alive) continue;
+              evalCand(false, other, other.x, other.y + 1.2, other.z);
+            }
+            e.dmTarget = bestTarget;
+          }
+
+          let tgtX = 0, tgtY = 1.2, tgtZ = 0, tgtVx = 0, tgtVz = 0, hasCombatTarget = false, tgtLos = false, tgtDist = 99;
+          if (e.dmTarget) {
+            const t = e.dmTarget;
+            const alive = t.isPlayer ? (player.alive && !(player.spawnProtectT > 0)) : t.obj.alive;
+            if (alive) {
+              hasCombatTarget = true;
+              tgtLos = t.los;
+              if (t.isPlayer) {
+                tgtX = pp.x; tgtY = pp.y + player.eye * 0.7; tgtZ = pp.z;
+                tgtVx = player.vel.x; tgtVz = player.vel.z;
+              } else {
+                tgtX = t.obj.x; tgtY = t.obj.y + 1.2; tgtZ = t.obj.z;
+                tgtVx = t.obj.vx || 0; tgtVz = t.obj.vz || 0;
+              }
+              tgtDist = Math.hypot(tgtX - e.x, tgtZ - e.z) || 1;
+            } else {
+              e.dmTarget = null;
+            }
+          }
+
+          let mx = 0, mz = 0;
+          if (hasCombatTarget) {
+            const dx = tgtX - e.x, dz = tgtZ - e.z;
+            const rx = -dz / tgtDist, rz = dx / tgtDist;
+            e.changeT -= dt;
+            if (e.changeT <= 0) { e.changeT = 0.65 + Math.random() * 0.9; e.dir *= -1; }
+            if (e.stuckT > 0.18) {
+              mx = (dx / tgtDist) * 0.25 + rx * e.bypassDir * 0.95;
+              mz = (dz / tgtDist) * 0.25 + rz * e.bypassDir * 0.95;
+            } else {
+              const fwdBias = !tgtLos ? 0.90 : (tgtDist > 22 ? 0.65 : tgtDist < 9 ? -0.45 : 0.12);
+              const latBias = !tgtLos ? 0.35 : 0.82;
+              mx = (dx / tgtDist) * fwdBias + rx * e.dir * latBias;
+              mz = (dz / tgtDist) * fwdBias + rz * e.dir * latBias;
+            }
+            e.dmYaw = Math.atan2(dx, dz);
+            if (tgtLos && tgtDist < 48) {
+              e.fireT -= dt;
+              if (e.fireT <= 0) {
+                e.fireT = 0.58 + Math.random() * 0.55;
+                this._fireDm(e, tgtX, tgtY, tgtZ, tgtVx, tgtVz);
+              }
+            }
+          } else {
+            if (!e.dmWp || Math.hypot(e.dmWp.x - e.x, e.dmWp.z - e.z) < 3.2) {
+              e.dmWp = this._pickRandomDmWaypoint(e.x, e.z);
+            }
+            const dx = e.dmWp.x - e.x, dz = e.dmWp.z - e.z, dist = Math.hypot(dx, dz) || 1;
+            const rx = -dz / dist, rz = dx / dist;
+            if (e.stuckT > 0.2) {
+              mx = (dx / dist) * 0.3 + rx * e.bypassDir * 0.95;
+              mz = (dz / dist) * 0.3 + rz * e.bypassDir * 0.95;
+            } else {
+              mx = dx / dist; mz = dz / dist;
+            }
+            e.dmYaw = Math.atan2(mx, mz);
+          }
+
+          const ml = Math.hypot(mx, mz) || 1;
+          const spd = e.speed * (hasCombatTarget ? 0.96 : 1.08);
+          e.vx = (mx / ml) * spd;
+          e.vz = (mz / ml) * spd;
+          const prevX = e.x, prevZ = e.z;
+          e.x += e.vx * dt; e.z += e.vz * dt;
+          this._tmpPos.set(e.x, e.y, e.z);
+          const hitWall = this.world.collide(this._tmpPos, 0.48, 1.7);
+          e.x = this._tmpPos.x; e.z = this._tmpPos.z;
+          if (e.jumpV === 0) e.y = this.world.groundAt(e.x, e.z, e.y, 0.45);
+          const moved = Math.hypot(e.x - prevX, e.z - prevZ), expected = spd * dt;
+          if (hitWall || moved < expected * 0.35) {
+            e.stuckT += dt;
+            if (e.stuckT > 1.2) {
+              e.bypassDir *= -1; e.stuckT = 0.25;
+              if (!hasCombatTarget) e.dmWp = this._pickRandomDmWaypoint(e.x, e.z);
+            }
+          } else {
+            e.stuckT = Math.max(0, e.stuckT - dt * 2.5);
+          }
+        } else if (e.role === 'rush' || e.pursuing) {
           // 暴走突击兵 & 失联追击：压近玩家并自动横向绕开挡路掩体
           const dx = pp.x - e.x, dz = pp.z - e.z, dist = Math.hypot(dx, dz) || 1;
           const rx = -dz / dist, rz = dx / dist;
@@ -1180,7 +1371,7 @@ export class Enemies {
         m.g.position.set(e.x, e.y, e.z);
         const sc = e.scale || 1;
         m.g.scale.set(sc, sc * (1 - e.crouch * 0.28), sc);
-        m.g.rotation.y = Math.atan2(pp.x - e.x, pp.z - e.z);
+        m.g.rotation.y = e.dm ? e.dmYaw : Math.atan2(pp.x - e.x, pp.z - e.z);
         m.bar.quaternion.copy(player.camQuat);
         m.bar.visible = true;
 
@@ -1216,7 +1407,13 @@ export class Enemies {
       if (q.t <= 0) {
         this.queue.splice(i, 1);
         const o = q.e, h = o.home;
-        this.spawn(h[0], h[1], o.armor, { ...o.opts, y: h[2] });
+        if (o.dm && this.mode === 'dm') {
+          const sp = this.pickSafeDmSpawn(player, null, true);
+          const nb = this.spawn(sp.x, sp.z, o.armor, { ...o.opts, y: 0 });
+          nb.dmWp = this._pickRandomDmWaypoint(sp.x, sp.z);
+        } else {
+          this.spawn(h[0], h[1], o.armor, { ...o.opts, y: h[2] });
+        }
       }
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -1225,7 +1422,29 @@ export class Enemies {
       let gone = p.life <= 0;
       if (!gone && player.alive) {
         const dx = p.m.position.x - pp.x, dz = p.m.position.z - pp.z, dy = p.m.position.y - (pp.y + player.eye * 0.55);
-        if (dx * dx + dz * dz < 0.45 * 0.45 && Math.abs(dy) < 0.95) { player.hurt(p.dmg, p.m.position); gone = true; }
+        if (dx * dx + dz * dz < 0.45 * 0.45 && Math.abs(dy) < 0.95) {
+          const wasAlive = player.alive;
+          player.hurt(p.dmg, p.m.position, p.ownerName || '');
+          if (wasAlive && !player.alive && p.ownerRec) p.ownerRec.kills++;
+          gone = true;
+        }
+      }
+      if (!gone && this.mode === 'dm') {
+        const bp = p.m.position;
+        for (const other of this.list) {
+          if (!other.alive || other === p.owner) continue;
+          const dx = bp.x - other.x, dz = bp.z - other.z, dy = bp.y - (other.y + 0.95);
+          if (dx * dx + dz * dz < 0.50 * 0.50 && Math.abs(dy) < 0.95) {
+            const head = bp.y > other.y + 1.38;
+            const res = this.damage(other, head ? 'head' : 'body', head ? p.dmg * 1.45 : p.dmg);
+            if (res && res.killed) {
+              if (p.ownerRec) p.ownerRec.kills++;
+              if (this.onDmKill) this.onDmKill(p.ownerName || '奶娃', other.dmName || '奶娃', head);
+            }
+            gone = true;
+            break;
+          }
+        }
       }
       if (!gone) {
         const bp = p.m.position;
@@ -1268,5 +1487,30 @@ export class Enemies {
       this.projectiles.push({ m, v: dir.multiplyScalar(spd), life: 3, dmg });
     }
     sfx.enemyShoot();
+  }
+
+  /** 个人竞技 AI 开火（可射击玩家或其他 AI，按距离衰减声效避免全场吵杂） */
+  _fireDm(e, tx, ty, tz, tvx, tvz) {
+    const lv = getCombatLevel();
+    const spd = lv ? lv.projSpeed : 42;
+    const spreadMul = lv ? lv.spreadMul : 1.0;
+    const dmg = 10 + (lv ? lv.dmgBonus : 0);
+    const from = new THREE.Vector3(e.x, e.y + 1.25, e.z);
+    const dist = Math.hypot(tx - e.x, tz - e.z) || 1;
+    const leadT = Math.min(0.45, dist / spd * 0.45);
+    const to = new THREE.Vector3(
+      tx + tvx * leadT + (Math.random() - 0.5) * 1.5 * spreadMul,
+      ty + (Math.random() - 0.5) * 0.75 * spreadMul,
+      tz + tvz * leadT + (Math.random() - 0.5) * 1.5 * spreadMul
+    );
+    const dir = to.sub(from).normalize();
+    const m = new THREE.Mesh(this.projGeo, this.projMat);
+    m.position.copy(from); this.scene.add(m);
+    this.projectiles.push({
+      m, v: dir.multiplyScalar(spd), life: 2.2, dmg,
+      owner: e, ownerName: e.dmName || '奶娃', ownerRec: e.dmRecord || null,
+    });
+    // 只有离玩家较近的枪声才触发敌人枪声，避免 14 人同时开枪太吵
+    if (e.dmTarget && e.dmTarget.isPlayer && dist < 38) sfx.enemyShoot();
   }
 }
