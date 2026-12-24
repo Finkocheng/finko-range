@@ -1,9 +1,11 @@
-// HUD：准星动态反馈、速度风线、弧形换弹条、遥测、伤害飘字、手柄可导航菜单
+// HUD：准星动态反馈（护甲色/打肉猩红/爆头亮金/破甲碎晶爆发）、速度风线、弧形换弹条、遥测、伤害飘字、手柄可导航菜单
 import * as THREE from 'three';
 import { pad, BTN } from './gamepad.js';
 import { settings, getAimProfile } from './settings.js';
 import { kb } from './player.js';
 import { sfx } from './audio.js';
+
+const ARMOR_CSS = ['#ffffff', '#e2e8f0', '#38bdf8', '#c084fc', '#ff4d4d', '#fbbf24'];
 
 // ———————— 遥测（摇杆死区圆环 + 扳机深度） ————————
 export function drawTelemetry(canvas, aaOn) {
@@ -41,8 +43,8 @@ export function drawTelemetry(canvas, aaOn) {
 export class Crosshair {
   constructor(canvas) {
     this.cv = canvas; this.ctx = canvas.getContext('2d');
-    this.hit = 0; this.hitType = 'body'; this.hitShielded = false;
-    this.bloom = 0; this.breakT = 0; this.killT = 0;
+    this.hit = 0; this.hitType = 'body'; this.hitShielded = false; this.hitColor = '#ff3b30';
+    this.bloom = 0; this.breakT = 0; this.breakColor = '#38bdf8'; this.killT = 0;
     this.meleeT = 0; this.meleeHit = false; this.meleeKind = 'blade'; this.meleeColor = '#ff7a1a';
     this.hurtT = 0; this.hurtFrom = null;
     this.speedLines = 0;
@@ -51,8 +53,8 @@ export class Crosshair {
   resize() { const d = Math.min(window.devicePixelRatio || 1, 2); this.cv.width = innerWidth * d; this.cv.height = innerHeight * d; this.d = d; }
   onHurt(from) { if (from) { this.hurtT = 0.65; this.hurtFrom = from.clone(); } }
   onShoot(def) {
-    const add = def && def.kind === 'shotgun' ? 14 : def && def.kind === 'pistol' ? 10 : 5.5;
-    this.bloom = Math.min(22, this.bloom + add);
+    const add = def && def.kind === 'shotgun' ? 18 : def && def.kind === 'pistol' ? 13 : 7.5;
+    this.bloom = Math.min(28, this.bloom + add);
   }
   onMelee(info) {
     this.meleeT = 0.38;
@@ -61,11 +63,14 @@ export class Crosshair {
     this.meleeColor = this.meleeKind === 'blade' ? '#ff7a1a' : this.meleeKind === 'neon' ? '#38bdf8' : '#ff9a3c';
   }
   onHit(info) {
-    if (info.killed) { this.killT = 0.52; }
-    else if (info.broke) { this.breakT = 0.44; }
-    this.hit = info.head ? 0.22 : 0.16;
+    const armCol = ARMOR_CSS[info.armor || 0] || '#38bdf8';
+    if (info.killed) { this.killT = 0.56; }
+    if (info.broke) { this.breakT = 0.52; this.breakColor = armCol; }
+    this.hit = info.head ? 0.25 : 0.18;
     this.hitType = info.head ? 'head' : 'body';
     this.hitShielded = !!info.wasShielded;
+    // 爆头=亮金，打护甲=对应护甲色，打无甲肉体=猩红
+    this.hitColor = info.head ? '#ffd23a' : (info.wasShielded ? armCol : '#ff453a');
   }
   draw(dt, p, show, weaponDef) {
     const c = this.ctx, W = this.cv.width, H = this.cv.height, d = this.d;
@@ -80,7 +85,7 @@ export class Crosshair {
     const cx = W / 2, cy = H / 2;
     const ads = p.ads;
 
-    // 滑铲 / 高速跳板边缘风速线（拉满速度感）
+    // 滑铲 / 高速跳板边缘风速线
     const targetWind = (p.sliding || p.moveSpeed > 8.6) ? Math.min(1, (p.moveSpeed - 7.0) / 5.0 + (p.sliding ? 0.35 : 0)) : 0;
     this.speedLines += (targetWind - this.speedLines) * Math.min(1, dt * 10);
     if (this.speedLines > 0.04) {
@@ -105,7 +110,7 @@ export class Crosshair {
       const gap = (6 + p.moveSpeed * 0.85 + (weaponDef.hipSpread * 3) * (1 - ads) + this.bloom * (1 - ads * 0.55)) * d * (1 - ads * 0.7);
       const len = 9 * d;
       c.strokeStyle = p.assistTarget ? '#ffb27a' : '#ffffff'; c.lineWidth = 2.4 * d;
-      c.shadowColor = 'rgba(0,0,0,0.65)'; c.shadowBlur = 2.5 * d;
+      c.shadowColor = 'rgba(0,0,0,0.75)'; c.shadowBlur = 3 * d;
       c.beginPath();
       c.moveTo(cx - gap - len, cy); c.lineTo(cx - gap, cy); c.moveTo(cx + gap, cy); c.lineTo(cx + gap + len, cy);
       c.moveTo(cx, cy + gap); c.lineTo(cx, cy + gap + len);
@@ -149,7 +154,7 @@ export class Crosshair {
       }
     }
 
-    // 准星下方轻量化弧形换弹进度条（眼神不离开中心）
+    // 准星下方轻量化弧形换弹进度条
     if (p.reloading && p.reloadTotal > 0) {
       const prog = Math.min(1, p.reloadT / p.reloadTotal);
       const rr = 26 * d;
@@ -163,57 +168,79 @@ export class Crosshair {
       c.restore();
     }
 
-    // 四态命中标记（普通白 / 护甲冰蓝 / 爆头亮金加粗弹跳）
+    // 高冲击力四态命中准星（护甲色 / 打肉猩红 / 爆头亮金加粗弹跳 + 闪光环）
     if (this.hit > 0) {
-      const maxT = this.hitType === 'head' ? 0.22 : 0.16;
+      const maxT = this.hitType === 'head' ? 0.25 : 0.18;
       const u = 1 - this.hit / maxT;
-      const pop = this.hitType === 'head' ? (1 - u) * 5 : 0;
-      const g = (10 + u * 8) * d, l = ((this.hitType === 'head' ? 12 : 9) + pop) * d;
+      const pop = (1 - u) * (this.hitType === 'head' ? 8 : 4);
+      const g = (10 + u * 11) * d, l = ((this.hitType === 'head' ? 14 : 11) + pop) * d;
       c.save();
-      c.shadowColor = 'rgba(0,0,0,0.65)'; c.shadowBlur = 3 * d;
-      c.strokeStyle = this.hitType === 'head' ? '#ffd23a' : (this.hitShielded ? '#7dd3fc' : '#ffffff');
-      c.lineWidth = (this.hitType === 'head' ? 3.8 : 2.8) * d;
       c.lineCap = 'round';
+      // 深色底描边确保在任何亮暗背景下都极清晰
+      c.strokeStyle = 'rgba(0,0,0,0.72)';
+      c.lineWidth = (this.hitType === 'head' ? 6.8 : 5.4) * d;
       c.beginPath();
       for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
         c.moveTo(cx + sx * g, cy + sy * g); c.lineTo(cx + sx * (g + l), cy + sy * (g + l));
       }
       c.stroke();
-      if (this.hitType === 'head' && u < 0.45) {
-        c.strokeStyle = `rgba(255,235,130,${(1 - u / 0.45) * 0.85})`;
-        c.lineWidth = 2 * d;
-        c.beginPath(); c.arc(cx, cy, (14 + u * 28) * d, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = this.hitColor;
+      c.lineWidth = (this.hitType === 'head' ? 4.4 : 3.4) * d;
+      c.stroke();
+      if (this.hitType === 'head' && u < 0.5) {
+        c.strokeStyle = `rgba(255,225,90,${(1 - u / 0.5) * 0.92})`;
+        c.lineWidth = 2.6 * d;
+        c.beginPath(); c.arc(cx, cy, (15 + u * 34) * d, 0, Math.PI * 2); c.stroke();
       }
       c.restore();
     }
 
-    // 破甲碎裂冲击环 + 四向能量裂片
+    // 破甲碎裂大冲击：护甲色扩散双环 + 10 片飞散晶体裂片 + 瞬时中心亮闪
     if (this.breakT > 0) {
-      const a = this.breakT / 0.44, u = 1 - a;
-      const r = (20 + u * 78) * d;
+      const a = this.breakT / 0.52, u = 1 - a;
+      const r = (22 + u * 105) * d;
       c.save();
-      c.strokeStyle = `rgba(125,211,252,${a})`; c.lineWidth = 4.2 * d;
+      if (u < 0.18) {
+        c.fillStyle = `rgba(255,255,255,${(1 - u / 0.18) * 0.22})`;
+        c.beginPath(); c.arc(cx, cy, (34 + u * 70) * d, 0, Math.PI * 2); c.fill();
+      }
+      c.strokeStyle = this.breakColor;
+      c.globalAlpha = Math.min(1, a * 1.15);
+      c.lineWidth = 5.2 * d;
       c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = `rgba(255,255,255,${a * 0.9})`; c.lineWidth = 2.4 * d;
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2 + 0.3;
-        const r0 = (16 + u * 36) * d, r1 = (28 + u * 62) * d;
-        c.beginPath(); c.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0); c.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); c.stroke();
+      c.strokeStyle = '#ffffff';
+      c.globalAlpha = a * 0.95;
+      c.lineWidth = 2.8 * d;
+      c.beginPath(); c.arc(cx, cy, (14 + u * 64) * d, 0, Math.PI * 2); c.stroke();
+      // 10 片护甲菱形碎片向四周炸裂
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2 + 0.22;
+        const dist = (22 + u * 86 + (i % 2) * 16) * d;
+        const sz = (9 - u * 5) * d;
+        const px = cx + Math.cos(ang) * dist, py = cy + Math.sin(ang) * dist;
+        c.save();
+        c.translate(px, py);
+        c.rotate(ang + u * 2.5);
+        c.fillStyle = i % 2 === 0 ? this.breakColor : '#ffffff';
+        c.beginPath();
+        c.moveTo(sz, 0); c.lineTo(0, sz * 0.48); c.lineTo(-sz, 0); c.lineTo(0, -sz * 0.48);
+        c.closePath(); c.fill();
+        c.restore();
       }
       c.restore();
     }
 
     // 击杀双环红金确认
     if (this.killT > 0) {
-      const a = this.killT / 0.52, u = 1 - a;
-      const g = (13 + u * 20) * d, l = (17 - u * 4) * d;
+      const a = this.killT / 0.56, u = 1 - a;
+      const g = (14 + u * 22) * d, l = (19 - u * 4) * d;
       c.save();
-      c.strokeStyle = `rgba(255,210,70,${a * 0.9})`; c.lineWidth = 3.8 * d;
-      c.beginPath(); c.arc(cx, cy, (20 + u * 66) * d, 0, Math.PI * 2); c.stroke();
-      c.strokeStyle = `rgba(255,48,36,${a})`; c.lineWidth = 5 * d; c.lineCap = 'round'; c.beginPath();
+      c.strokeStyle = `rgba(255,210,70,${a * 0.92})`; c.lineWidth = 4.2 * d;
+      c.beginPath(); c.arc(cx, cy, (22 + u * 72) * d, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = `rgba(255,48,36,${a})`; c.lineWidth = 5.6 * d; c.lineCap = 'round'; c.beginPath();
       for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { c.moveTo(cx + sx * g, cy + sy * g); c.lineTo(cx + sx * (g + l), cy + sy * (g + l)); }
       c.stroke();
-      c.strokeStyle = `rgba(255,255,255,${a})`; c.lineWidth = 2.2 * d; c.stroke();
+      c.strokeStyle = `rgba(255,255,255,${a})`; c.lineWidth = 2.4 * d; c.stroke();
       c.restore();
     }
 
@@ -277,7 +304,7 @@ export class DamageNumbers {
     const shieldCls = info.wasShielded && info.armor >= 2 ? ' s' + info.armor : '';
     const cls = 'dmg' + (info.head ? ' head' : '') + shieldCls;
     const val = Math.round(info.dealt);
-    const popScale = info.head || info.broke ? 1.42 : 1.24;
+    const popScale = info.head || info.broke ? 1.52 : 1.28;
     if (stack) {
       const s = this.stacks.get(info.enemy);
       if (s && s.t > 0) {
@@ -384,7 +411,6 @@ export class Menu {
       if (lr) { this.dpadCool = 0.06; this.dpadRepeat = 0.42; }
     }
 
-    // 十字键按住连发：仅对 slider 滑条生效，choice/toggle 严格按一下切一格
     const cur = this.items[this.focus];
     const heldLr = (pad.down[BTN.LEFT] ? -1 : 0) + (pad.down[BTN.RIGHT] ? 1 : 0);
     if (!heldLr) {
@@ -394,7 +420,6 @@ export class Menu {
       if (this.dpadRepeat <= 0) { lr = heldLr; this.dpadRepeat = 0.08; }
     }
 
-    // 左摇杆独立连发（不干扰十字键计时器）
     const sy = pad.connected ? pad.ly : 0, sx = pad.connected ? pad.lx : 0;
     const sActive = Math.abs(sy) > 0.6 || Math.abs(sx) > 0.6;
     if (!sActive) {

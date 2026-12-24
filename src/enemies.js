@@ -143,10 +143,10 @@ export class Particles {
     }
     // 抛弹壳池（黄铜弹壳 / 霰弹红壳）
     this.shells = [];
-    const shg = new THREE.CylinderGeometry(0.009, 0.009, 0.036, 6);
+    const shg = new THREE.CylinderGeometry(0.011, 0.011, 0.044, 6);
     shg.rotateZ(Math.PI / 2);
     for (let i = 0; i < 36; i++) {
-      const m = new THREE.Mesh(shg, new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.75, roughness: 0.3, transparent: true }));
+      const m = new THREE.Mesh(shg, new THREE.MeshStandardMaterial({ color: 0xf4c84e, emissive: 0x4a3208, emissiveIntensity: 0.35, metalness: 0.72, roughness: 0.28, transparent: true }));
       m.visible = false; scene.add(m);
       this.shells.push({ m, v: new THREE.Vector3(), rv: new THREE.Vector3(), life: 0, max: 0.9 });
     }
@@ -680,7 +680,7 @@ export class Enemies {
       ttl: opts.ttl ?? -1, bossJumpCd: 3.5 + Math.random() * 2,
       expoKind: opts.expoKind || '', expoPts: opts.expoPts || 0,
       alive: true, deadT: 0, strafe: !!opts.strafe, minX: opts.minX ?? x - 8, maxX: opts.maxX ?? x + 8, vx: 0, vz: 0, dir: Math.random() < 0.5 ? -1 : 1,
-      speed: opts.speed || 4, changeT: 0, stopT: 0, crouch: 0, crouchT: 0, shoot: !!opts.shoot, fireT: 0.9 + Math.random() * 1.4, hitFlash: 0, hitKick: 0, headKick: 0,
+      speed: opts.speed || 4, changeT: 0, stopT: 0, crouch: 0, crouchT: 0, shoot: !!opts.shoot, fireT: 0.9 + Math.random() * 1.4, hitFlash: 0, hitFlashColor: 0xffffff, hitKick: 0, headKick: 0, hitTwist: 0,
       respawnT: opts.respawnT ?? 3, jumpV: 0, spot: opts.spot ?? -1, home: [x, z, opts.y || 0], opts: { ...opts, pose },
       phase: Math.random() * 6, kbVx: 0, kbVz: 0, staggerT: 0, _popFx: false,
       duel: !!opts.duel, coverX: x, duelState: 'cover', duelT: opts.duelT ?? (0.4 + Math.random() * 0.8), peekDir: Math.random() < 0.5 ? -1 : 1, burstLeft: 0,
@@ -891,23 +891,28 @@ export class Enemies {
       if (e.shield <= 0) shieldBroken = true;
     }
     if (rest > 0) e.hp -= rest;
-    // 受击物理仰头/后仰抖动 + 破甲冲击波与短暂硬直
+    // 受击物理猛烈后仰/侧拧抖动 + 破甲双冲击波与硬直
     e.hitKick = 1;
+    e.hitTwist = (Math.random() < 0.5 ? -1 : 1) * (part === 'head' ? 1.25 : 0.9);
     if (part === 'head') e.headKick = 1;
     if (shieldBroken) {
-      if (!e.boss) e.staggerT = Math.max(e.staggerT, 0.18);
-      this.fx.shockwave(new THREE.Vector3(e.x, e.y + 1.15 * (e.scale || 1), e.z), ARMOR[e.armor].color || 0x7dd3fc, 1.85, 0.34);
+      if (!e.boss) e.staggerT = Math.max(e.staggerT, 0.24);
+      const ac = ARMOR[e.armor].color || 0x7dd3fc;
+      const sp = new THREE.Vector3(e.x, e.y + 1.15 * (e.scale || 1), e.z);
+      this.fx.shockwave(sp, ac, 2.3, 0.38);
+      this.fx.shockwave(sp, 0xffffff, 1.5, 0.26);
     }
     let killed = false;
     if (e.hp <= 0) {
       e.hp = 0; killed = true; e.alive = false; e.deadT = 0;
-      e.jumpV = Math.max(e.jumpV, e.boss ? 2.0 : 3.2);
+      e.jumpV = Math.max(e.jumpV, e.boss ? 2.0 : 3.4);
       e._popFx = true;
       const col = e.gold ? 0xffd23a : e.boss ? 0xff3b30 : (ARMOR[e.armor].color || 0xf7d156);
       this.fx.elimBurst(new THREE.Vector3(e.x, e.y + 0.9 * (e.scale || 1), e.z), col);
       if (e.gold) sfx.goldKill();
     }
-    e.hitFlash = 0.12;
+    e.hitFlashColor = shieldBroken ? 0xffffff : wasShielded ? (ARMOR[e.armor].color || 0x7dd3fc) : 0xff3830;
+    e.hitFlash = shieldBroken ? 0.20 : 0.14;
     this._barUpdate(e);
     return { dealt: dmg, shieldBroken, killed, wasShielded };
   }
@@ -1128,8 +1133,9 @@ export class Enemies {
         e.crouchT = Math.max(0, e.crouchT - dt);
         e.crouch += ((e.crouchT > 0 ? 1 : 0) - e.crouch) * Math.min(1, dt * 12);
         e.staggerT = Math.max(0, e.staggerT - dt);
-        e.hitKick = Math.max(0, e.hitKick - dt * 7);
-        e.headKick = Math.max(0, e.headKick - dt * 6);
+        e.hitKick = Math.max(0, e.hitKick - dt * 6.5);
+        e.headKick = Math.max(0, e.headKick - dt * 5.5);
+        e.hitTwist *= Math.pow(0.001, dt);
 
         // 不同姿势的专属奶娃动画
         const sp = Math.hypot(e.vx, e.kbVx);
@@ -1166,9 +1172,9 @@ export class Enemies {
         }
         m.bodyRoot.position.y = bodyY;
         m.bodyRoot.rotation.set(
-          bodyPitch + (e.staggerT > 0 ? -Math.sin((e.staggerT / 0.35) * Math.PI) * 0.40 : 0) - e.hitKick * 0.16 - e.headKick * 0.22,
-          0,
-          bodyRoll
+          bodyPitch + (e.staggerT > 0 ? -Math.sin((e.staggerT / 0.35) * Math.PI) * 0.46 : 0) - e.hitKick * 0.28 - e.headKick * 0.38,
+          e.hitTwist * 0.22,
+          bodyRoll + e.hitTwist * 0.10
         );
 
         m.g.position.set(e.x, e.y, e.z);
@@ -1180,7 +1186,7 @@ export class Enemies {
 
         if (e.hitFlash > 0) {
           e.hitFlash -= dt;
-          for (const hm of m.hitFlashMats) { hm.emissive.setHex(0xffffff); hm.emissiveIntensity = 0.65; }
+          for (const hm of m.hitFlashMats) { hm.emissive.setHex(e.hitFlashColor || 0xffffff); hm.emissiveIntensity = 0.92; }
         } else if (this.threatOn) {
           for (const hm of m.hitFlashMats) { hm.emissive.setHex(0xff2408); hm.emissiveIntensity = 1.15; }
         } else {

@@ -4,6 +4,7 @@ import { pad, BTN, applyCurve } from './gamepad.js';
 import { settings, getAimProfile } from './settings.js';
 import { WEAPONS, SCOPES, ATTACH_TIERS, MAG_TABLE, MUZZLE_RECOIL, MUZZLE_SPREAD, STOCK_SWAP, STOCK_RELOAD, STOCK_ADS } from './weapons.js';
 import { sfx } from './audio.js';
+import { ARMOR } from './enemies.js';
 
 export const kb = { keys: new Set(), pressed: new Set(), mdx: 0, mdy: 0, mb: [false, false, false], lastActive: 0, wheel: 0 };
 
@@ -366,8 +367,8 @@ export class Player {
       this.recoilPitchAcc -= dp;
       this.recoilYawAcc -= dy;
     }
-    this.visKickPitch *= Math.pow(0.00005, dt);
-    this.visKickYaw *= Math.pow(0.0001, dt);
+    this.visKickPitch *= Math.pow(0.00038, dt);
+    this.visKickYaw *= Math.pow(0.00065, dt);
 
     this.pitch = clamp(this.pitch, -85 * D2R, 85 * D2R);
 
@@ -688,7 +689,7 @@ export class Player {
     const muzzle = origin.clone().addScaledVector(fwd, 0.7).addScaledVector(rightV, 0.15 * (1 - this.ads)).addScaledVector(upV, -0.12 * (1 - this.ads));
     // 右侧抛弹壳（黄铜壳 / 霰弹红壳）
     if (this.fx.shell) {
-      const ejectPos = origin.clone().addScaledVector(fwd, 0.36).addScaledVector(rightV, 0.18 * (1 - this.ads * 0.45)).addScaledVector(upV, -0.10 * (1 - this.ads * 0.4));
+      const ejectPos = origin.clone().addScaledVector(fwd, 0.42).addScaledVector(rightV, 0.17 * (1 - this.ads * 0.38)).addScaledVector(upV, -0.09 * (1 - this.ads * 0.35));
       this.fx.shell(ejectPos, rightV, upV, fwd, d.kind);
     }
     const tracerCol = (d.id === 'g9' && this.choke >= 0.95) ? 0xffe46b : 0xffe0a0;
@@ -735,7 +736,7 @@ export class Player {
 
     // 双层后坐力（实际弹道爬升 + 视觉弹簧上跳 + 镜头微震 + FOV 脉冲）
     const rec = d.recoil[this.shotIdx % d.recoil.length]; this.shotIdx++;
-    const muzRec = MUZZLE_RECOIL[this.attach.muzzle];
+    const muzRec = MUZZLE_RECOIL[this.attach.muzzle] * 0.85;
     let ry = rec[0] * muzRec, rp = rec[1] * muzRec;
     if (this.ads > 0.5) { ry *= 0.85; rp *= 0.85; }
     const turn = this._yawRateDeg || 0;
@@ -745,11 +746,11 @@ export class Player {
     const recRatio = d.recoilRecover ?? 0.55;
     this.recoilPitchAcc = clamp(this.recoilPitchAcc + dpRad * recRatio, 0, 14 * D2R);
     this.recoilYawAcc = clamp(this.recoilYawAcc + dyRad * 0.45, -6 * D2R, 6 * D2R);
-    this.visKickPitch = clamp(this.visKickPitch + (d.camKick || 0.35) * muzRec * D2R, 0, 3.2 * D2R);
-    this.visKickYaw = clamp(this.visKickYaw + (Math.random() - 0.5) * 0.22 * D2R, -1.2 * D2R, 1.2 * D2R);
-    this.fovPunch = Math.min(0.032, this.fovPunch + (d.fovPunch || 0.006));
-    this.addShake((d.camShake || 0.004) * (1 - this.ads * 0.3), d.auto ? 0.065 : 0.12);
-    if (!d.auto) this.rollKick += (Math.random() < 0.5 ? -1 : 1) * 0.012;
+    this.visKickPitch = clamp(this.visKickPitch + (d.camKick || 0.8) * muzRec * D2R, 0, 5.8 * D2R);
+    this.visKickYaw = clamp(this.visKickYaw + (Math.random() - 0.5) * 0.62 * D2R, -2.2 * D2R, 2.2 * D2R);
+    this.fovPunch = Math.min(0.056, this.fovPunch + (d.fovPunch || 0.015));
+    this.addShake((d.camShake || 0.012) * (1 - this.ads * 0.25), d.auto ? 0.085 : 0.16);
+    this.rollKick += (Math.random() < 0.5 ? -1 : 1) * (d.auto ? 0.0068 : 0.024);
 
     this.gun.fire();
     const rem = this.ammo[this.weapon];
@@ -773,18 +774,24 @@ export class Player {
     if (head && !res.shieldBroken && !res.killed) {
       pad.rumble(0.22, 0.72, 42, 2);
     }
+    const armHex = (ARMOR[e.armor] && ARMOR[e.armor].color) || 0x7dd3fc;
     if (res.shieldBroken) {
       sfx.shieldBreak();
-      this.hitstopT = Math.max(this.hitstopT, 0.022);
-      this.addShake(0.014, 0.10);
-      pad.rumble(0.95, 0.85, 130, 3);
-      this.fx.burst(point, 0xffffff, 16, 5.5, 1.4, 0.7);
-      this.fx.burst(point, 0x7dd3fc, 12, 4.5, 1.25, 0.7);
+      this.hitstopT = Math.max(this.hitstopT, 0.032);
+      this.addShake(0.024, 0.14);
+      pad.rumble(1.0, 0.92, 155, 3);
+      this.fx.burst(point, 0xffffff, 18, 6.8, 1.5, 0.72);
+      this.fx.burst(point, armHex, 18, 5.8, 1.45, 0.76);
     } else if (head) {
-      this.fx.burst(point, 0xffe14a, 7, 4.2, 1.0, 0.36);
-      this.fx.burst(point, 0xffffff, 3, 3.0, 0.75, 0.25);
+      this.fx.burst(point, 0xffe14a, 9, 4.8, 1.15, 0.40);
+      this.fx.burst(point, res.wasShielded ? armHex : 0xff3b30, 6, 3.8, 0.95, 0.34);
+    } else if (res.wasShielded) {
+      this.fx.burst(point, armHex, 7, 4.2, 0.95, 0.32);
+      this.fx.burst(point, 0xffffff, 3, 3.4, 0.72, 0.22);
     } else {
-      this.fx.burst(point, res.wasShielded ? 0x9fd0ff : 0xffffff, 4, 3.2, 0.8, 0.28);
+      // 打中无甲肉体：鲜明猩红冲击飞溅
+      this.fx.burst(point, 0xdc2626, 8, 4.0, 1.0, 0.34);
+      this.fx.burst(point, 0xff705a, 4, 3.0, 0.75, 0.25);
     }
     if (res.killed) {
       this.stats.kills++;
@@ -792,9 +799,9 @@ export class Player {
       this.streak = (now - this.lastKillT < 4.5) ? this.streak + 1 : 1;
       this.lastKillT = now;
       sfx.kill(this.streak);
-      this.hitstopT = Math.max(this.hitstopT, 0.032);
-      this.addShake(0.016, 0.12);
-      pad.rumble(0.85, 0.90, 145, 4);
+      this.hitstopT = Math.max(this.hitstopT, 0.038);
+      this.addShake(0.022, 0.14);
+      pad.rumble(0.92, 0.95, 160, 4);
       if (e.armor >= 3 && !e.multi && !isMelee) this.stats.oneClips++;
     }
     if (this.ev.onHit) this.ev.onHit({ enemy: e, dealt: res.dealt, head, broke: res.shieldBroken, killed: res.killed, wasShielded: res.wasShielded, point, armor: e.armor, isMelee, streak: this.streak, pose: e.pose });
