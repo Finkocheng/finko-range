@@ -51,14 +51,16 @@ export const MODES = [
   { v: 'track', t: '移动跟枪 60 秒', dur: 60 },
   { v: 'flick', t: '急速拉枪 60 秒', dur: 60 },
 ];
+export const DM_MODE = { v: 'dm', t: '个人竞技', dur: 300 };
 const G = {
   state: 'lobby', mode: 'free', modeSel: 'free', time: 0, left: 0, score: 0,
   menu: null, menuKind: '', resultT: 0, hintT: 0, t: 0, campaignStartTime: 0,
   expo: { score: 0, combo: 0, maxCombo: 0, comboT: 0, goldKills: 0, fever: false },
+  dm: { startWeapon: 0, respawnT: 0, killer: '' },
 };
 const menu = new Menu($('menu-list'));
 
-function modeDef(v) { return MODES.find(m => m.v === v); }
+function modeDef(v) { return v === 'dm' ? DM_MODE : MODES.find(m => m.v === v); }
 
 function toast(text, ms = 1400) {
   const el = $('toast'); el.textContent = text; el.classList.add('on');
@@ -86,6 +88,7 @@ function calcVerifyCode(codeChar, cleared, stopStage, kills, dmgInt, accInt, dur
 
 function computeScore() {
   const s = player.stats;
+  if (G.mode === 'dm') return s.kills;
   if (G.mode === 'expo100') return Math.round(G.expo.score);
   if (G.mode === 'wave') {
     const cleared = enemies.prep ? 0 : Math.max(0, enemies.wave - 1);
@@ -102,9 +105,9 @@ function pushKillfeed(info) {
   const el = document.createElement('div');
   el.className = 'kf';
   const e = info.enemy;
-  const name = (e && e.gold) ? '金运奶娃' : (e && e.boss) ? '奶娃Boss' : (POSE_NAMES[info.pose] || '奶娃');
+  const name = (e && e.dmName) ? e.dmName : (e && e.gold) ? '金运奶娃' : (e && e.boss) ? '奶娃Boss' : (POSE_NAMES[info.pose] || '奶娃');
   const tag = info.isMelee ? '近战' : info.head ? '爆头' : '';
-  el.innerHTML = `淘汰 ${name}${tag ? `<em>${tag}</em>` : ''}`;
+  el.innerHTML = `${info.killerName ? `${info.killerName} ` : ''}淘汰 ${name}${tag ? `<em>${tag}</em>` : ''}`;
   kf.prepend(el);
   while (kf.children.length > 4) kf.lastElementChild.remove();
   setTimeout(() => el.remove(), 2800);
@@ -153,6 +156,9 @@ player.ev.onHit = (info) => {
     } else if (G.mode === 'duel') {
       player.shield = Math.min(100, player.shield + 50);
       player.hp = Math.min(100, player.hp + 25);
+    } else if (G.mode === 'dm') {
+      player.shield = Math.min(100, player.shield + 45);
+      player.hp = Math.min(100, player.hp + 30);
     }
     const stNames = ['', '', '双杀！', '三连淘汰！', '四连超神！', '五连主宰！'];
     if (info.streak >= 2 && !(e && e.boss)) toast(stNames[Math.min(5, info.streak)]);
@@ -181,7 +187,24 @@ player.ev.onStartCampaign = () => {
     }
   }, 260);
 };
-player.ev.onDeath = () => { setTimeout(() => { if (G.state === 'play') endGame('阵亡'); }, 900); };
+player.ev.onDeath = (attackerName = '') => {
+  if (G.mode === 'dm') {
+    player.stats.deaths = (player.stats.deaths || 0) + 1;
+    G.dm.respawnT = 3.0;
+    G.dm.killer = attackerName || '对手奶娃';
+    pushKillfeed({ killerName: G.dm.killer, enemy: { dmName: '你' }, head: false, isMelee: false });
+    $('rs-title').textContent = `被 ${G.dm.killer} 淘汰`;
+    $('rs-count').textContent = '3';
+    $('respawn-overlay').classList.remove('hidden');
+    return;
+  }
+  setTimeout(() => { if (G.state === 'play') endGame('阵亡'); }, 900);
+};
+enemies.onDmKill = (killerName, victimName, head) => {
+  if (G.state === 'play' && G.mode === 'dm') {
+    pushKillfeed({ killerName, enemy: { dmName: victimName }, head, isMelee: false });
+  }
+};
 
 enemies.onWave = (w, count, info) => {
   if (G.state !== 'play') return;
@@ -244,6 +267,15 @@ const slider = (label, key, min, max, step, fmt) => ({ type: 'slider', label, mi
 const toggle = (label, key) => ({ type: 'toggle', label, get: () => settings[key], set: (v) => { settings[key] = v; saveSettings(); } });
 const pct = (v) => Math.round(v * 100) + '%';
 
+function dmWeaponItem() {
+  const opts = WEAPONS.map((w, i) => ({ v: i, t: `${i + 1} ${w.name}` }));
+  return {
+    type: 'choice', label: '个人竞技初始武器', options: opts,
+    get: () => G.dm.startWeapon,
+    set: (v) => { G.dm.startWeapon = v; },
+  };
+}
+
 function lobbyItems() {
   const best = loadBest();
   return [
@@ -253,8 +285,10 @@ function lobbyItems() {
     assistItem(),
     meleeStyleItem(),
     { type: 'action', label: '开始训练', run: () => startGame(G.modeSel) },
+    dmWeaponItem(),
+    { type: 'action', label: '进入个人竞技（15人混战死斗 · 独立大地图）', run: () => startGame('dm') },
     { type: 'action', label: '详细调校（完整手柄 & ALC）', run: () => openMenu('settings', 'lobby') },
-    { type: 'sep', label: best[G.modeSel] ? '本模式最高分：' + best[G.modeSel] : '' },
+    { type: 'sep', label: best[G.modeSel] ? '当前训练模式最高分：' + best[G.modeSel] : '' },
   ];
 }
 
@@ -372,6 +406,9 @@ function startGame(mode) {
   G.mode = mode; G.state = 'play'; G.time = 0; G.left = modeDef(mode).dur; G.score = 0; G.hintT = 8;
   G.campaignStartTime = 0;
   G.expo = { score: 0, combo: 0, maxCombo: 0, comboT: 0, goldKills: 0, fever: false };
+  G.dm.respawnT = 0; G.dm.killer = '';
+  $('respawn-overlay').classList.add('hidden');
+  world.setDeathmatchArena(mode === 'dm');
   world.setDuelLayout(mode === 'duel');
   world.setStageCovers(false);
   world.setCampaignArena(mode === 'wave');
@@ -379,9 +416,16 @@ function startGame(mode) {
   world.setStartSign(mode === 'wave');
   enemies.setMode(mode);
   player.reset();
+  player.allowDeadSwap = (mode === 'dm');
   player.shieldRegenCap = mode === 'wave' ? 25 : 100;
   if (mode === 'expo100') player.setPresetLoadout({ mag: 2, muzzle: 2, stock: 2 }, 0);
   else if (mode === 'duel') player.setPresetLoadout({ mag: 2, muzzle: 1, stock: 1 }, 0);
+  else if (mode === 'dm') {
+    player.setPresetLoadout({ mag: 2, muzzle: 2, stock: 2 }, 0);
+    player.switchTo(G.dm.startWeapon || 0);
+    const sp = enemies.pickSafeSpawnForPlayer(player);
+    player.respawnAt(sp.x, sp.z, sp.yaw);
+  }
   dmgNums.clear(); $('killfeed').innerHTML = '';
   $('pickup-prompt').classList.add('hidden');
   $('combo-badge').classList.add('hidden');
@@ -391,10 +435,13 @@ function startGame(mode) {
   $('hud-mode').textContent = mode === 'duel' ? `${modeDef(mode).t} · ${getCombatLevel().label}` : modeDef(mode).t;
   if (mode === 'wave') toast('两侧挑配件或打爆金箱，射击前方橙牌开第 1 关！', 2800);
   else if (mode === 'expo100') toast('100 秒展会打靶开始！最后 25 秒 1.5 倍得分！', 2200);
+  else if (mode === 'dm') toast('个人竞技开战！15 人大地图混战 · 1~5 / LB RB 随时自由换枪！', 2600);
   sfx.uiOk();
 }
 function toLobby() {
   G.state = 'lobby';
+  G.dm.respawnT = 0; $('respawn-overlay').classList.add('hidden');
+  world.setDeathmatchArena(false);
   world.setDuelLayout(false); world.setStageCovers(false); world.setCampaignArena(false);
   world.setLootTables(false); world.setStartSign(false);
   enemies.setMode('free'); player.reset(); dmgNums.clear(); $('killfeed').innerHTML = '';
@@ -445,6 +492,16 @@ function endGame(reason) {
       `<div><span>最高连击</span><b>${G.expo.maxCombo} 连击</b></div><div><span>爆头</span><b>${s.heads}</b></div>` +
       `<div><span>造成伤害</span><b>${Math.round(s.damage)}</b></div><div><span>命中率</span><b>${acc}%</b></div>`;
     $('res-foot').textContent = 'A / View 立刻换下一位　B 返回大厅';
+  } else if (G.mode === 'dm') {
+    const lb = enemies.getDmLeaderboard(s.kills, s.deaths || 0);
+    const kd = (s.deaths || 0) > 0 ? (s.kills / s.deaths).toFixed(2) : String(s.kills);
+    const top5 = lb.board.slice(0, 5).map((r, idx) => `#${idx + 1} ${r.name} (${r.kills}杀/${r.deaths}死)`).join(' · ');
+    bodyHtml +=
+      `<div><span>最终排名</span><b>第 ${lb.rank} / ${lb.total} 名</b></div><div><span>淘汰 / 阵亡</span><b>${s.kills} / ${s.deaths || 0}</b></div>` +
+      `<div><span>K/D 战损比</span><b>${kd}</b></div><div><span>爆头</span><b>${s.heads}</b></div>` +
+      `<div><span>造成伤害</span><b>${Math.round(s.damage)}</b></div><div><span>命中率</span><b>${acc}%</b></div>` +
+      `<div class="verify-code">前五战绩：<b>${top5}</b></div>`;
+    $('res-foot').textContent = 'A 再来一局个人竞技　B 返回大厅';
   } else {
     bodyHtml +=
       `<div><span>造成伤害</span><b>${Math.round(s.damage)}</b></div><div><span>每秒伤害</span><b>${(s.damage / dur).toFixed(1)}</b></div>` +
@@ -500,6 +557,7 @@ function updateHud() {
     devEl.className = audit.cls;
   }
   set('hud-score', computeScore());
+  if (G.mode === 'dm') { const lb = enemies.getDmLeaderboard(s.kills, s.deaths || 0); set('hud-mode', `个人竞技 · 第 ${lb.rank}/${lb.total} 名`); }
 
   const timerEl = $('hud-timer');
   const waveUrgent = G.mode === 'wave' && !enemies.prep && enemies.stageTimeLeft > 0 && enemies.stageTimeLeft <= 10;
@@ -553,6 +611,7 @@ function updateHud() {
     hint.style.display = 'block';
     hint.textContent = (G.mode === 'wave' && enemies.prep)
       ? '先往两侧捡/射配件，再开枪打倒正前方「开始闯关」靶牌！'
+      : G.mode === 'dm' ? '15人混战死斗 · 1~5 / LB RB 随时自由选枪 · 阵亡 3 秒后于安全点复活'
       : 'RT 射击　LT 开镜　LB/RB 切枪　X 战术换弹(-0.6s)　R3 近战';
   } else hint.style.display = 'none';
 }
@@ -588,6 +647,17 @@ function frame(dtRaw, skipRender = false) {
           else { enemies.setMode(G.mode); toast('靶子已刷新'); }
         }
         G.time += dt; G.hintT = Math.max(0, G.hintT - dt);
+        if (G.mode === 'dm' && !player.alive && G.dm.respawnT > 0) {
+          G.dm.respawnT = Math.max(0, G.dm.respawnT - dt);
+          $('rs-count').textContent = String(Math.max(1, Math.ceil(G.dm.respawnT)));
+          if (G.dm.respawnT <= 0) {
+            const sp = enemies.pickSafeSpawnForPlayer(player);
+            player.respawnAt(sp.x, sp.z, sp.yaw);
+            $('respawn-overlay').classList.add('hidden');
+            sfx.pickup(2);
+            toast('已复活于周围无人的安全区域！', 1400);
+          }
+        }
         if (G.expo.comboT > 0) { G.expo.comboT = Math.max(0, G.expo.comboT - dt); if (G.expo.comboT <= 0) G.expo.combo = 0; }
         const eDt = player.hitstopT > 0 ? dt * 0.12 : dt;
         player.update(dt, I);

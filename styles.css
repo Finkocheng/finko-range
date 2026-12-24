@@ -124,3 +124,9 @@ b, .num { font-variant-numeric: tabular-nums; }
 #res-body div { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 4px 0; }
 #res-body .big { grid-column: 1 / -1; font-size: 22px; color: var(--orange); font-weight: 800; }
 #res-foot { margin-top: 14px; color: var(--ink2); font-size: 14px; }
+
+#respawn-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(18, 22, 28, 0.42); pointer-events: none; z-index: 20; }
+.respawn-card { padding: 20px 34px; text-align: center; min-width: 360px; border-left: 5px solid var(--orange); }
+.rs-title { font-size: 20px; font-weight: 800; color: #dc2626; letter-spacing: 1px; }
+.rs-count { font-size: 54px; font-weight: 900; color: var(--orange); line-height: 1.1; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.rs-sub { font-size: 13px; color: var(--ink2); font-weight: 600; }
