@@ -1,4 +1,4 @@
-﻿// 主程序：渲染循环、状态机、模式与菜单
+// 主程序：渲染循环、状态机、模式与菜单
 import * as THREE from 'three';
 import {
   settings, loadSettings, saveSettings, applyFeelPreset, syncAlcFromStandard,
@@ -20,14 +20,19 @@ const $ = (id) => document.getElementById(id);
 const glCanvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
 const worldScene = new THREE.Scene();
 const weaponScene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 700);
 camera.rotation.order = 'YXZ';
-const wcam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
-weaponScene.add(new THREE.HemisphereLight(0xffffff, 0x998877, 1.6));
-const wl = new THREE.DirectionalLight(0xffffff, 2.2); wl.position.set(0.5, 1, 0.8); weaponScene.add(wl);
+const wcam = new THREE.PerspectiveCamera(64, 1, 0.01, 10);
+weaponScene.add(new THREE.HemisphereLight(0xd8e6f5, 0x3b4048, 1.35));
+const wl = new THREE.DirectionalLight(0xfff1dc, 2.45); wl.position.set(0.6, 1.1, 0.8); weaponScene.add(wl);
+const wrim = new THREE.DirectionalLight(0x7ca6d8, 1.15); wrim.position.set(-0.9, 0.5, -0.7); weaponScene.add(wrim);
 
 const world = createWorld(worldScene);
 const fx = new Particles(worldScene);
@@ -154,7 +159,7 @@ player.ev.onHit = (info) => {
     else if (G.mode === 'duel') toast('击倒 +50甲 +25血');
   }
 };
-player.ev.onShoot = () => {};
+player.ev.onShoot = (d) => { xhair.onShoot(d); };
 player.ev.onHurt = (dmg, from) => { xhair.onHurt(from); const el = $('fx-hurt'); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 60); };
 player.ev.onMelee = (info) => { xhair.onMelee(info); if (info && info.hit && info.kind === 'kick') toast('飞踢命中'); };
 player.ev.onPickup = (pick) => { toast(`已装备：${pick.label}`, 1200); };
@@ -621,7 +626,20 @@ function frame(dtRaw, skipRender = false) {
   const showGun = (G.state === 'play' || G.state === 'pause') && player.alive;
   gun.setVisible(showGun);
   if (showGun && G.state === 'play') {
-    gun.update(dt, { ads: player.ads, sprint: player.sprinting, speed: player.moveSpeed, grounded: player.grounded, reloadP: player.reloading ? player.reloadT / player.reloadTotal : -1, lookX: pad.rx * 60 + (kb.mdx), lookY: pad.ry * 60 + kb.mdy, choke: player.choke });
+    gun.update(dt, {
+      ads: player.ads,
+      sprint: player.sprinting,
+      slide: player.sliding,
+      strafe: player.strafeNorm,
+      landDip: player.landDip,
+      speed: player.moveSpeed,
+      grounded: player.grounded,
+      reloadP: player.reloading ? player.reloadT / player.reloadTotal : -1,
+      reloadTactical: player.tacticalReload,
+      lookX: pad.rx * 60 + (kb.mdx),
+      lookY: pad.ry * 60 + kb.mdy,
+      choke: player.choke,
+    });
   }
 
   if (skipRender) { kb.pressed.clear(); kb.mdx = 0; kb.mdy = 0; kb.wheel = 0; return; }
