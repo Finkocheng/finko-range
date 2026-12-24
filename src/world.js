@@ -342,19 +342,20 @@ export function createWorld(scene) {
     return { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: 0, maxY: h, mesh: m };
   });
   const stageCoverIndices = new Set([0, 1, 4, 6, 7, 10, 11, 12]);
+  const rangeBoxes = W.boxes;
   W.setDuelLayout = (on) => {
-    W.boxes.length = baseBoxCount;
+    rangeBoxes.length = baseBoxCount;
     for (const b of duelBoxes) {
       b.mesh.visible = !!on;
-      if (on) W.boxes.push(b);
+      if (on) rangeBoxes.push(b);
     }
   };
   W.setStageCovers = (on) => {
-    W.boxes.length = baseBoxCount;
+    rangeBoxes.length = baseBoxCount;
     duelBoxes.forEach((b, i) => {
       const show = !!on && stageCoverIndices.has(i);
       b.mesh.visible = show;
-      if (show) W.boxes.push(b);
+      if (show) rangeBoxes.push(b);
     });
   };
 
@@ -718,12 +719,12 @@ export function createWorld(scene) {
   addLaserWall(-21, -10.8, -21, -48);
   W.setCampaignArena = (on) => {
     W.campaignArena = !!on;
-    W.activeBounds = on ? { minX: -21, maxX: 21, minZ: -48, maxZ: 6 } : null;
+    if (on) W.activeBounds = { minX: -21, maxX: 21, minZ: -48, maxZ: 6 };
+    else if (!W.dmMode) W.activeBounds = null;
     arenaGroup.visible = !!on;
   };
 
   // ———— 个人竞技专属 116m × 116m 战术相遇战大地图（与训练靶场完全独立隔离） ————
-  const rangeBoxes = W.boxes;
   const rangeRamps = W.ramps;
   const rangePads = W.pads;
   const rangeFlips = W.flips;
@@ -751,7 +752,7 @@ export function createWorld(scene) {
     const len = z1 - z0, dh = h1 - h0, slopeLen = Math.hypot(len, dh), ang = Math.atan2(dh, len);
     const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.28, slopeLen), capConcMat);
     m.position.set(cx, (h0 + h1) / 2 - 0.14, (z0 + z1) / 2);
-    m.rotation.x = ang;
+    m.rotation.x = -ang;
     m.castShadow = true; m.receiveShadow = true;
     dmGroup.add(m);
     dmRamps.push({ axis: 'z', minX: cx - width / 2, maxX: cx + width / 2, z0, z1, h0, h1 });
@@ -833,8 +834,8 @@ export function createWorld(scene) {
   const rawDmSpawns = [
     [-50, -50], [-28, -50], [0, -50], [28, -50], [50, -50],
     [-50, -28], [-12, -45], [12, -45], [50, -28],
-    [-50, 0],   [-32, -8],  [32, -8],  [50, 0],
-    [-50, 28],  [-32, 8],   [32, 8],   [50, 28],
+    [-50, 0],   [-27, -8],  [27, -8],  [50, 0],
+    [-50, 28],  [-27, 8],   [27, 8],   [50, 28],
     [-50, 50],  [-28, 50],  [0, 50],   [28, 50],  [50, 50],
     [-12, 45],  [12, 45],   [-15, -28], [15, -28], [-15, 28], [15, 28],
   ];
@@ -850,7 +851,8 @@ export function createWorld(scene) {
     W.ramps = active ? dmRamps : rangeRamps;
     W.pads = active ? dmPads : rangePads;
     W.flips = active ? [] : rangeFlips;
-    W.activeBounds = active ? { minX: -56, maxX: 56, minZ: -56, maxZ: 56 } : null;
+    if (active) W.activeBounds = { minX: -56, maxX: 56, minZ: -56, maxZ: 56 };
+    else if (!W.campaignArena) W.activeBounds = null;
     if (active) {
       sun.shadow.camera.left = -66; sun.shadow.camera.right = 66;
       sun.shadow.camera.top = 66; sun.shadow.camera.bottom = -66;

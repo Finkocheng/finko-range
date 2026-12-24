@@ -408,10 +408,10 @@ function startGame(mode) {
   G.expo = { score: 0, combo: 0, maxCombo: 0, comboT: 0, goldKills: 0, fever: false };
   G.dm.respawnT = 0; G.dm.killer = '';
   $('respawn-overlay').classList.add('hidden');
-  world.setDeathmatchArena(mode === 'dm');
   world.setDuelLayout(mode === 'duel');
   world.setStageCovers(false);
   world.setCampaignArena(mode === 'wave');
+  world.setDeathmatchArena(mode === 'dm');
   world.setLootTables(mode === 'free' || mode === 'wave');
   world.setStartSign(mode === 'wave');
   enemies.setMode(mode);
@@ -460,6 +460,7 @@ function resume() {
 }
 function endGame(reason) {
   if (G.state !== 'play') return;
+  G.dm.respawnT = 0; $('respawn-overlay').classList.add('hidden');
   G.state = 'result'; G.resultT = 0; G.score = computeScore();
   const isBest = saveBest(G.mode, G.score);
   const s = player.stats, acc = s.shots ? Math.round(s.hits / s.shots * 100) : 0;
